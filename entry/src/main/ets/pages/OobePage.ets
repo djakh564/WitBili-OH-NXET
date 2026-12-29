@@ -219,7 +219,7 @@ export struct OobePage {
               .fontColor('#FB7299')
               .border({ width: 1, color: '#FB7299' })
               .onClick(() => {
-                this.pageStack.pushPath({ name: "Rcmd", param: "" });
+                this.pageStack.replacePath({ name: "Rcmd", param: "" });
               })
           }
           .width('100%')
@@ -232,6 +232,6 @@ export struct OobePage {
     .width('100%')
     .hideBackButton(true)
     .hideTitleBar(true)
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
   }
 }

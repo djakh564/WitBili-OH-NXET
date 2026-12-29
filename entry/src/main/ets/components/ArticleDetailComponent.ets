@@ -32,6 +32,8 @@ interface RichSeg {
 
 @Component
 export struct ArticleDetailComponent {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 对外属性 =====
   @Prop card: ArticleCard = new ArticleCard();
@@ -82,7 +84,7 @@ export struct ArticleDetailComponent {
       Column() {
         Text('󰈬').fontSize(40).fontColor('#888888')
         Text(this.loadError).fontSize(13).fontColor('#888888').margin({ top: 8 })
-        Text('点击重试').fontSize(12).fontColor('#FB7299').margin({ top: 12 })
+        Text('点击重试').fontSize(12).fontColor(this.accentColor).margin({ top: 12 })
           .onClick(() => {
             this.loadArticle();
           })
@@ -181,15 +183,15 @@ export struct ArticleDetailComponent {
     Text() {
       ForEach(this.parseRichText(text), (s: RichSeg) => {
         if (s.kind === RichSegKind.TEXT) {
-          Span(s.text).fontSize(this.fs).fontColor('#CCCCCC').lineHeight(this.lh)
+          Span(s.text).fontSize(this.fs + this.fontOffset).fontColor('#CCCCCC').lineHeight(this.lh + this.fontOffset)
         } else if (s.kind === RichSegKind.EMOJI) {
           ImageSpan(s.emojiUrl!).width(s.emojiSize ?? 18).height(s.emojiSize ?? 18)
             .objectFit(ImageFit.Contain).margin({ left: 1, right: 1 })
         } else if (s.kind === RichSegKind.MENTION) {
           Span(s.text)
-            .fontSize(this.fs)
-            .fontColor('#FB7299')
-            .lineHeight(this.lh)
+            .fontSize(this.fs + this.fontOffset)
+            .fontColor(this.accentColor)
+            .lineHeight(this.lh + this.fontOffset)
             .onClick(() => {
               if (s.userId && s.userId > 0) {
                 this.pageStack.pushPath({ name: 'UserDetailPage', param: new UserCard('Loading...', '', s.userId) });
@@ -198,9 +200,9 @@ export struct ArticleDetailComponent {
         }
       })
     }
-    .fontSize(this.fs)
+    .fontSize(this.fs + this.fontOffset)
     .fontColor('#CCCCCC')
-    .lineHeight(this.lh)
+    .lineHeight(this.lh + this.fontOffset)
     .textAlign(TextAlign.Start)
     .width('100%')
   }
@@ -209,11 +211,11 @@ export struct ArticleDetailComponent {
   @Builder
   textParagraph(para: ArticleParagraph) {
     Text(para.getText())
-      .fontSize(para.type === ParagraphType.HEADING ? 17 : this.fs)
+      .fontSize(para.type === ParagraphType.HEADING ? 17 : (this.fs + this.fontOffset))
       .fontColor(para.type === ParagraphType.HEADING ? '#FFFFFF'
         : (para.type === ParagraphType.TEXT_BLOCKQUOTE ? '#AAAAAA' : '#CCCCCC'))
       .fontWeight(para.type === ParagraphType.HEADING ? FontWeight.Bold : FontWeight.Normal)
-      .lineHeight(para.type === ParagraphType.HEADING ? 26 : this.lh)
+      .lineHeight(para.type === ParagraphType.HEADING ? 26 : (this.lh + this.fontOffset))
       .textAlign(TextAlign.Start)
       .width('100%')
       //我也不知道哪来的bug，反正直接让textParagraph不渲染下面的图片也跟着就没了，最后只能把maxHeight设为0来实现不渲染的效果
@@ -287,7 +289,7 @@ export struct ArticleDetailComponent {
             )
           }).width('92%')
         } else {
-          Text('[视频卡片]').fontSize(13).fontColor('#FB7299').width('100%').textAlign(TextAlign.Center)
+          Text('[视频卡片]').fontSize(13).fontColor(this.accentColor).width('100%').textAlign(TextAlign.Center)
         }
       } else if (para.type === ParagraphType.ARTICLE) {
         // 关联专栏卡片：content 为 ArticleCard 对象
@@ -304,7 +306,7 @@ export struct ArticleDetailComponent {
             )
           }).width('92%')
         } else {
-          Text('[关联专栏]').fontSize(13).fontColor('#FB7299').width('100%').textAlign(TextAlign.Center)
+          Text('[关联专栏]').fontSize(13).fontColor(this.accentColor).width('100%').textAlign(TextAlign.Center)
         }
       }
     }
@@ -320,9 +322,9 @@ export struct ArticleDetailComponent {
     } else if (this.rawContent()) {
       ListItem() {
         Text(this.stripHtml(this.rawContent()))
-          .fontSize(this.fs)
+          .fontSize(this.fs + this.fontOffset)
           .fontColor('#CCCCCC')
-          .lineHeight(this.lh)
+          .lineHeight(this.lh + this.fontOffset)
           .textAlign(TextAlign.Start)
           .width('92%')
       }
@@ -339,9 +341,9 @@ export struct ArticleDetailComponent {
           Column() {
             SymbolGlyph($r("sys.symbol.hand_thumbsup_fill"))
               .fontSize(28)
-              .fontColor([this.isLiked ? '#FB7299' : '#BBBBBB'])
+              .fontColor([this.isLiked ? this.accentColor : '#BBBBBB'])
             Text(formatCount(this.likeCount)).fontSize(11)
-              .fontColor(this.isLiked ? '#FB7299' : '#999999').margin({ top: 3 })
+              .fontColor(this.isLiked ? this.accentColor : '#999999').margin({ top: 3 })
           }
           .layoutWeight(1).alignItems(HorizontalAlign.Center)
           .onClick(() => {
@@ -351,12 +353,12 @@ export struct ArticleDetailComponent {
           Column() {
             SymbolGlyph($r("sys.symbol.smallcircle_filled_circle"))
               .fontSize(28)
-              .fontColor([this.coinsGiven > 0 ? '#FB7299' : '#BBBBBB'])
+              .fontColor([this.coinsGiven > 0 ? this.accentColor : '#BBBBBB'])
             Text(formatCount(this.coinCount)).fontSize(11)
-              .fontColor(this.coinsGiven > 0 ? '#FB7299' : '#999999').margin({ top: 3 })
+              .fontColor(this.coinsGiven > 0 ? this.accentColor : '#999999').margin({ top: 3 })
             Row() {
-              Circle().width(5).height(5).fill(this.coinsGiven >= 1 ? '#FB7299' : '#555555').margin({ right: 3 })
-              Circle().width(5).height(5).fill(this.coinsGiven >= 2 ? '#FB7299' : '#555555')
+              Circle().width(5).height(5).fill(this.coinsGiven >= 1 ? this.accentColor : '#555555').margin({ right: 3 })
+              Circle().width(5).height(5).fill(this.coinsGiven >= 2 ? this.accentColor : '#555555')
             }.margin({ top: 2 }).justifyContent(FlexAlign.Center)
           }
           .layoutWeight(1).alignItems(HorizontalAlign.Center)
@@ -367,9 +369,9 @@ export struct ArticleDetailComponent {
           Column() {
             SymbolGlyph($r("sys.symbol.star"))
               .fontSize(28)
-              .fontColor([this.isFavoured ? '#FB7299' : '#BBBBBB'])
+              .fontColor([this.isFavoured ? this.accentColor : '#BBBBBB'])
             Text(formatCount(this.favCount)).fontSize(11)
-              .fontColor(this.isFavoured ? '#FB7299' : '#999999').margin({ top: 3 })
+              .fontColor(this.isFavoured ? this.accentColor : '#999999').margin({ top: 3 })
           }
           .layoutWeight(1).alignItems(HorizontalAlign.Center)
           .onClick(() => {

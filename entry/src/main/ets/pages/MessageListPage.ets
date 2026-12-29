@@ -13,6 +13,9 @@ import { BasicDataSource } from '../utils/BasicDataSource';
 
 @Component
 export struct MessageListPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 状态 =====
   @State sessionCount: number = 0;
@@ -46,7 +49,8 @@ export struct MessageListPage {
     .width('100%')
     .hideBackButton(true)
     .hideTitleBar(true)
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
   }
 
   // ==========================
@@ -56,8 +60,8 @@ export struct MessageListPage {
   HeaderBar() {
     Row() {
       Row() {
-        Circle().width(8).height(8).fill('#FB7299')
-        Text('私信').fontSize(16).fontColor('#EEEEEE')
+        Circle().width(8).height(8).fill(this.accentColor)
+        Text('私信').fontSize(16 + this.fontOffset).fontColor('#EEEEEE')
           .fontWeight(FontWeight.Medium).margin({ left: 4 })
       }
       .onClick(() => {
@@ -77,24 +81,24 @@ export struct MessageListPage {
   MainContent() {
     if (this.firstLoad && this.isLoading) {
       Column() {
-        LoadingProgress().width(40).height(40).color('#FB7299')
-        Text('加载中...').fontSize(15).fontColor('#666666').margin({ top: 12 })
+        LoadingProgress().width(40).height(40).color(this.accentColor)
+        Text('加载中...').fontSize(15 + this.fontOffset).fontColor('#666666').margin({ top: 12 })
       }
       .width('100%').height('100%')
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
     } else if (this.sessionCount === 0) {
       Column() {
-        Text('暂无私信').fontSize(16).fontColor('#888888')
+        Text('暂无私信').fontSize(16 + this.fontOffset).fontColor('#888888')
         if (this.errorMessage) {
           Text(this.errorMessage)
-            .fontSize(14)
+            .fontSize(14 + this.fontOffset)
             .fontColor('#666666')
             .textAlign(TextAlign.Center)
             .margin({ top: 8 })
             .lineHeight(20)
         }
-        Text('点击刷新').fontSize(13).fontColor('#FB7299').margin({ top: 16 })
+        Text('点击刷新').fontSize(13 + this.fontOffset).fontColor(this.accentColor).margin({ top: 16 })
           .onClick(() => {
             this.loadSessions();
           })

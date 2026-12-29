@@ -17,6 +17,9 @@ const API_BASE: string = 'https://api.bilibili.com/x/v2/reply';
 export interface PagedComments {
   list: SingleComment[];
   total: number; // 根评论总数（不是含回复的总数）
+  allCount: number;
+  hasMore: boolean;
+  activeType: number;
 }
 
 export interface PagedReplies {
@@ -331,7 +334,7 @@ export async function getCommentList(
     let hots = data['hots'] as Array<Record<string, Object>> | undefined;
     let list: SingleComment[] = [];
 
-    if (hots) {
+    if (pn === 1 && hots) {
       for (let j: number = 0; j < hots.length; j++) {
         list.push(parseCommentItem(hots[j]));
       }
@@ -359,10 +362,13 @@ export async function getCommentList(
       }
     }
 
-    return { list, total };
+    const allCount = page ? (page['acount'] as number) ?? total : total;
+    const hasMore = replies !== undefined && replies !== null && replies.length > 0 &&
+      (total > 0 ? pn * ps < total : replies.length >= ps);
+    return { list, total, allCount, hasMore, activeType: type };
   }
   console.error('[CommentApi] all types failed for id=' + id + ' pn=' + pn);
-  return { list: [], total: 0 };
+  throw new Error('评论请求失败');
 }
 
 

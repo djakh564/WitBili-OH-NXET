@@ -2,9 +2,13 @@ import { LengthMetrics } from "@kit.ArkUI";
 
 @Component
 export struct SearchPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 搜索 =====
   @StorageLink('SearchHistory') searchHistoryJson: string = '[]';
+  @StorageLink('SaveSearchHistory') saveHistory: boolean = true;
   @State searchText: string = '';
 
   build() {
@@ -28,7 +32,8 @@ export struct SearchPage {
     .width('100%')
     .hideBackButton(true)
     .hideTitleBar(true)
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
   }
 
   // ==========================
@@ -36,8 +41,8 @@ export struct SearchPage {
   HeaderBar() {
     Row() {
       Row() {
-        Circle().width(8).height(8).fill('#FB7299')
-        Text('搜索').fontSize(16).fontColor('#EEEEEE')
+        Circle().width(8).height(8).fill(this.accentColor)
+        Text('搜索').fontSize(16 + this.fontOffset).fontColor('#EEEEEE')
           .fontWeight(FontWeight.Medium).margin({ left: 4 })
       }
       .onClick(() => {
@@ -56,7 +61,8 @@ export struct SearchPage {
     Column() {
       // ── 搜索栏 ──
       Row() {
-        TextInput({ placeholder: '点击搜索' })
+        TextInput({ text: this.searchText, placeholder: '点击搜索' })
+          .fontSize(15 + this.fontOffset)
           .height(42)
           .layoutWeight(1)
           .backgroundColor('#33FFFFFF')
@@ -75,7 +81,7 @@ export struct SearchPage {
         }
         .height(42)
         .width(42)
-        .backgroundColor('#FB7299')
+        .backgroundColor(this.accentColor)
         .fontColor('#FFFFFF')
         .borderRadius(32)
         .margin({ left: 8 })
@@ -87,20 +93,20 @@ export struct SearchPage {
       .padding({ top: 12, bottom: 8 })
 
       // ── 搜索历史 ──
-      if (this.getHistoryList().length > 0) {
+      if (this.saveHistory && this.getHistoryList().length > 0) {
 
         List({ space: 2 }) {
           ListItem(){
             Row() {
               Text('搜索历史')
-                .fontSize(14)
+                .fontSize(14 + this.fontOffset)
                 .fontColor('#AAAAAA')
 
               Blank()
 
               Text('清空')
-                .fontSize(13)
-                .fontColor('#FB7299')
+                .fontSize(13 + this.fontOffset)
+                .fontColor(this.accentColor)
                 .onClick(() => {
                   this.clearHistory();
                 })
@@ -113,11 +119,11 @@ export struct SearchPage {
             ListItem() {
               Row() {
                 SymbolGlyph($r("sys.symbol.list_bullet_circle"))
-                  .fontSize(14)
+                  .fontSize(14 + this.fontOffset)
                   .fontColor(['#777777'])
 
                 Text(item)
-                  .fontSize(15)
+                  .fontSize(15 + this.fontOffset)
                   .fontColor('#DDDDDD')
                   .margin({ left: 10 })
                   .layoutWeight(1)
@@ -125,7 +131,7 @@ export struct SearchPage {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                 SymbolGlyph($r("sys.symbol.xmark_circle"))
-                  .fontSize(12)
+                  .fontSize(12 + this.fontOffset)
                   .fontColor(['#777777'])
                   .padding({ left: 8, right: 4 })
                   .onClick(() => {
@@ -165,8 +171,8 @@ export struct SearchPage {
           SymbolGlyph($r("sys.symbol.arrow_counterclockwise_clock"))
             .fontSize(35)
             .fontColor(['#777777'])
-          Text('暂无历史')
-            .fontSize(14)
+          Text(this.saveHistory ? '暂无历史' : '搜索记录已暂停')
+            .fontSize(14 + this.fontOffset)
             .fontColor('#666666')
             .margin({ top: 12 })
         }
@@ -208,9 +214,12 @@ export struct SearchPage {
   private doSearch(): void {
     const keyword = this.searchText.trim();
     if (!keyword) {
+      this.getUIContext().getPromptAction().showToast({ message: '请输入搜索内容' });
       return;
     }
-    this.saveSearchHistory(keyword);
+    if (this.saveHistory) {
+      this.saveSearchHistory(keyword);
+    }
     this.pageStack.pushPath({ name: 'SearchResultPage', param: keyword });
   }
 

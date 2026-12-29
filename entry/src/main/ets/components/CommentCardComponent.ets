@@ -29,6 +29,8 @@ interface Seg {
 @Reusable
 @Component
 export struct CommentCardComponent {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   @Consume('pageStack') pageStack: NavPathStack;
   @Prop comment: SingleComment = new SingleComment();
   @Prop isExpand: boolean = false;
@@ -145,14 +147,14 @@ export struct CommentCardComponent {
       }
       let size: SizeOptions = this.getUIContext().getMeasureUtils().measureTextSize({
         textContent: text,
-        fontSize: this.fs,
+        fontSize: (this.fs + this.fontOffset),
         constraintWidth: widthVp
       });
       let h: number = 0;
       if (typeof size.height === 'number') {
         h = size.height;
       }
-      let maxHPx: number = this.maxLines * this.lh * density;
+      let maxHPx: number = this.maxLines * (this.lh + this.fontOffset) * density;
       return h > maxHPx;
     } catch (e) {
       return text.length > this.maxLines * 26;
@@ -172,7 +174,7 @@ export struct CommentCardComponent {
       if (this.comment.isOnTop) {
         Text('置顶')
           .fontSize(10)
-          .fontColor('#FB7299')
+          .fontColor(this.accentColor)
           .backgroundColor('#332211')
           .borderRadius(4)
           .padding({
@@ -190,8 +192,8 @@ export struct CommentCardComponent {
           ForEach(this.parseMessage(), (s: Seg) => {
             if (s.kind === SegKind.TEXT) {
               Span(s.text)
-                .fontSize(this.fs)
-                .lineHeight(this.lh)
+                .fontSize(this.fs + this.fontOffset)
+                .lineHeight(this.lh + this.fontOffset)
 
             } else if (s.kind === SegKind.EMOJI) {
               ImageSpan(s.emojiUrl!)
@@ -202,9 +204,9 @@ export struct CommentCardComponent {
 
             } else if (s.kind === SegKind.MENTION) {
               Span(s.text)
-                .fontSize(this.fs)
-                .fontColor('#FB7299')
-                .lineHeight(this.lh)
+                .fontSize(this.fs + this.fontOffset)
+                .fontColor(this.accentColor)
+                .lineHeight(this.lh + this.fontOffset)
                 .onClick(() => {
                   console.info('[CommentCard] mention tap: mid=' + s.userId);
                   this.pageStack.pushPath({ name: "UserDetailPage", param: new UserCard("Loading...", "", s.userId) })
@@ -212,8 +214,8 @@ export struct CommentCardComponent {
             }
           })
         }
-        .fontSize(this.fs)
-        .lineHeight(this.lh)
+        .fontSize(this.fs + this.fontOffset)
+        .lineHeight(this.lh + this.fontOffset)
         .textAlign(TextAlign.Start)
         .width('100%')
         .padding({ left: 12, right: 12 })
@@ -224,7 +226,7 @@ export struct CommentCardComponent {
         if (!this.isExpand && this.isContentOverflow()) {
           Text('点击展开')
             .fontSize(11)
-            .fontColor('#FB7299')
+            .fontColor(this.accentColor)
             .padding({ top: 4, bottom: 2 })
         }
       }
@@ -262,11 +264,11 @@ export struct CommentCardComponent {
         Column() {
           SymbolGlyph($r("sys.symbol.hand_thumbsup_fill"))
             .fontSize(14)
-            .fontColor([this.comment.action === 1 ? '#FB7299' : '#888888'])
+            .fontColor([this.comment.action === 1 ? this.accentColor : '#888888'])
           if (this.comment.likes > 0) {
             Text(formatCount(this.comment.likes))
               .fontSize(10)
-              .fontColor(this.comment.action === 1 ? '#FB7299' : '#888888')
+              .fontColor(this.comment.action === 1 ? this.accentColor : '#888888')
               .lineHeight(12)
           }
         }
@@ -280,7 +282,7 @@ export struct CommentCardComponent {
         // 点踩（后端不返回点踩数，只保留按钮）
         SymbolGlyph($r("sys.symbol.xmark_circle"))
           .fontSize(14)
-          .fontColor([this.comment.action === 2 ? '#FB7299' : '#888888'])
+          .fontColor([this.comment.action === 2 ? this.accentColor : '#888888'])
           .onClick(() => {
             this.onHateClick();
           })
@@ -313,12 +315,12 @@ export struct CommentCardComponent {
               Text(formatCount(this.comment.rcount) + '条回复(过滤'
                 + formatCount(Math.max(0, this.comment.replys - this.comment.rcount)) + '条) ›')
                 .fontSize(11)
-                .fontColor('#FB7299')
+                .fontColor(this.accentColor)
                 .margin({ top: 4 })
             } else {
               Text(formatCount(this.comment.replys) + '条回复 ›')
                 .fontSize(11)
-                .fontColor('#FB7299')
+                .fontColor(this.accentColor)
                 .margin({ top: 4 })
             }
           }

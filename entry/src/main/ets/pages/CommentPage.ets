@@ -6,6 +6,8 @@ import { BasicDataSource } from "../utils/BasicDataSource";
 
 @Component
 export struct CommentPage {
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   pageParam: SingleComment = new SingleComment(); //由父页面传入
   @State replyCount: number = 0;
@@ -53,7 +55,7 @@ export struct CommentPage {
           ListItem() {
             Row() {
               if (this.isLoading) {
-                LoadingProgress().width(18).height(18).color("#FB7299")
+                LoadingProgress().width(18).height(18).color(this.accentColor)
                 Text("加载更多...").fontSize(12).fontColor("#777777").margin({ left: 6 })
               } else if (!this.hasMore) {
                 Text("— 没有更多了 —").fontSize(12).fontColor("#555555")
@@ -68,7 +70,7 @@ export struct CommentPage {
         if (this.isLoading && this.replyCount === 0) {
           ListItem() {
             Row() {
-              LoadingProgress().width(18).height(18).color("#FB7299")
+              LoadingProgress().width(18).height(18).color(this.accentColor)
               Text("加载中...").fontSize(12).fontColor("#777777").margin({ left: 6 })
             }
             .width("100%").justifyContent(FlexAlign.Center)
@@ -107,7 +109,8 @@ export struct CommentPage {
     }
     .height("100%")
     .width("100%")
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .hideBackButton(true)
     .hideTitleBar(true)
     .onReady((context: NavDestinationContext) => {

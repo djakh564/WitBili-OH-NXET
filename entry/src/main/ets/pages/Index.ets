@@ -15,6 +15,7 @@ import {
 import { common } from '@kit.AbilityKit';
 import { VideoDetailPage } from './VideoDetailPage';
 import { CommentPage } from './CommentPage';
+import { SettingsPage } from './SettingsPage';
 import { SearchPage } from './SearchPage';
 import { SearchResultPage } from './SearchResultPage';
 import { UserDetailPage } from './UserDetailPage';
@@ -29,6 +30,17 @@ import { ChatPage } from './ChatPage';
 PersistentStorage.persistProp('AccountData', 'null');
 PersistentStorage.persistProp('isAgreementAccepted', false);
 PersistentStorage.persistProp('refresh_token', '');
+PersistentStorage.persistProp('FontOffset', 0);
+PersistentStorage.persistProp('AccentColor', '#FB7299');
+PersistentStorage.persistProp('PureBlack', true);
+// 旧版本已持久化默认值 false，仅在首次升级时切换一次。
+PersistentStorage.persistProp('BlackDefaultApplied', false);
+if (!AppStorage.get<boolean>('BlackDefaultApplied')) {
+  AppStorage.set<boolean>('PureBlack', true);
+  AppStorage.set<boolean>('BlackDefaultApplied', true);
+}
+PersistentStorage.persistProp('PreferredQn', 80);
+PersistentStorage.persistProp('SaveSearchHistory', true);
 PersistentStorage.persistProp('SearchHistory', '[]');
 PersistentStorage.persistProp('ignoredUpdateVersionCode', 0);
 PersistentStorage.persistProp('shownBroadcastTimestamps', '[]');
@@ -70,6 +82,8 @@ struct Index {
     } else if (name ===
       'CommentPage') {
       CommentPage();
+    } else if (name === 'SettingsPage') {
+      SettingsPage();
     } else if (name === 'SearchPage') {
       SearchPage();
     } else if (name ===

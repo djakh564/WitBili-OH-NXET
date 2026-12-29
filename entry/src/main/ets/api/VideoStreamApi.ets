@@ -4,6 +4,7 @@
  */
 
 import { ApiResponse, httpGet } from './CommonApi';
+import { isWatchQn, selectWatchQn } from '../utils/QualityPolicy';
 import { signWBI } from './WbiSign';
 
 // ===== DASH 数据模型 =====
@@ -48,6 +49,9 @@ export interface DashData {
 export interface DashPlayUrlResult {
   /** 选中的视频流 URL */
   videoUrl: string;
+  backupVideoUrl: string;
+  /** MP4 返回的 quality 或实际选中的 DASH 视频流 id。 */
+  actualQn: number;
 
   /** 选中的音频流 URL（可能是 flac/杜比/最高码率普通音频） */
   audioUrl: string;
@@ -244,21 +248,46 @@ function parseDashData(dashJson: Record<string, Object>): DashData {
 }
 
 
-/**
- * 从 DASH 数据中获取指定清晰度的视频流
- * 若找不到指定 qn，返回第一个最高清晰度的流
- */
-function getVideoStreamForQn(dashData: DashData, qn: number): DashVideoStream | null {
-  for (let i: number = 0; i < dashData.videoStreams.length; i++) {
-    if (dashData.videoStreams[i].id === qn) {
-      return dashData.videoStreams[i];
+function streamUrl(value: string): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const url = value.trim().replace(/\\u0026/g, '&');
+  return /^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i.test(url) ? url : '';
+}
+
+function firstBackup(urls: string[], primary: string): string {
+  if (Array.isArray(urls)) {
+    for (const raw of urls) {
+      const url = streamUrl(raw);
+      if (url && url !== primary) {
+        return url;
+      }
     }
   }
-  // 找不到时返回第一个（最高清晰度）
-  if (dashData.videoStreams.length > 0) {
-    return dashData.videoStreams[0];
+  return '';
+}
+
+function isAvc(stream: DashVideoStream): boolean {
+  return stream.codecid === 7 || stream.codecs.startsWith('avc1');
+}
+
+function getVideoStreamForQn(dashData: DashData, qn: number): DashVideoStream | null {
+  const available: number[] = [];
+  for (const stream of dashData.videoStreams) {
+    stream.baseUrl = streamUrl(stream.baseUrl) || firstBackup(stream.backupUrl, '');
+    if (stream.baseUrl) {
+      available.push(stream.id);
+    }
   }
-  return null;
+  const target = selectWatchQn(available, qn);
+  let best: DashVideoStream | null = null;
+  for (const stream of dashData.videoStreams) {
+    if (target > 0 && stream.id === target && stream.baseUrl && (!best || (!isAvc(best) && isAvc(stream)))) {
+      best = stream;
+    }
+  }
+  return best;
 }
 
 // ===== 主 API =====
@@ -280,7 +309,6 @@ async function fetchPlayUrlData(bvid: string, cid: number, qn: number, fnval: nu
     + '&isGaiaAvoided=true';
 
   let signedUrl: string = await signWBI(url);
-  console.info('[VideoStreamApi] signed playurl (fnval=' + fnval + '): ' + signedUrl);
 
   let resp: ApiResponse = await httpGet(signedUrl);
   if (resp.code !== 0) {
@@ -319,12 +347,15 @@ export async function getDashPlayUrl(bvid: string, cid: number, qn: number): Pro
   let lastPlayTime: number = (durlData['last_play_time'] as number) || 0;
 
   let durl: Object[] = (durlData['durl'] as Object[]) || [];
-  if (durl.length > 0) {
-    console.info('[VideoStreamApi] durl 数据存在，使用 MP4 流');
-    let firstSeg: Record<string, Object> = durl[0] as Record<string, Object>;
-    let rawUrl: string = (firstSeg['url'] as string) || '';
-    let videoUrl: string = rawUrl.replace(/\\u0026/g, '&');
-
+  const actualQn = Number(durlData['quality']);
+  // 播放器仅接收一个地址，不能把多段视频的第一段当成整部影片。
+  if (durl.length === 1 && durl[0] && isWatchQn(actualQn) && actualQn <= qn) {
+    const firstSeg = durl[0] as Record<string, Object>;
+    const backups = (firstSeg['backup_url'] as string[]) || (firstSeg['backupUrl'] as string[]) || [];
+    const videoUrl = streamUrl(firstSeg['url'] as string) || firstBackup(backups, '');
+    if (!videoUrl) {
+      return fetchAndParseDash(bvid, cid, qn, danmakuUrl);
+    }
     let emptyDashData: DashData = {
       duration: 0,
       minBufferTime: 1.5,
@@ -335,8 +366,10 @@ export async function getDashPlayUrl(bvid: string, cid: number, qn: number): Pro
       streamType: 0
     };
 
-    return {
+    const mp4: DashPlayUrlResult = {
       videoUrl: videoUrl,
+      actualQn: actualQn,
+      backupVideoUrl: firstBackup(backups, videoUrl),
       audioUrl: '',
       dashData: emptyDashData,
       acceptDescription: acceptDescription,
@@ -345,6 +378,16 @@ export async function getDashPlayUrl(bvid: string, cid: number, qn: number): Pro
       danmakuUrl: danmakuUrl,
       isDash: false
     };
+    if (actualQn === qn) {
+      return mp4;
+    }
+    // 新稿的 MP4 可能只提供低清；DASH 不可用或不更清晰时保留可播 MP4。
+    try {
+      const dash = await fetchAndParseDash(bvid, cid, qn, danmakuUrl);
+      return dash.actualQn > actualQn ? dash : mp4;
+    } catch {
+      return mp4;
+    }
   }
 
   // 第二轮：降级到 DASH（fnval=4048，全部 DASH 流）
@@ -369,14 +412,9 @@ async function fetchAndParseDash(bvid: string, cid: number, qn: number, danmakuU
     let dashData: DashData = parseDashData(dashRaw);
 
     let videoStream: DashVideoStream | null = getVideoStreamForQn(dashData, qn);
-    let videoUrl: string = '';
-    if (videoStream) {
-      videoUrl = videoStream.baseUrl;
-      console.info('[VideoStreamApi] 选中视频流: id=' + videoStream.id
-        + ', codecs=' + videoStream.codecs
-        + ', ' + videoStream.width + 'x' + videoStream.height);
+    if (!videoStream) {
+      throw new Error('没有可用的目标画质或更低画质');
     }
-
     let audioStream: DashAudioStream | null = getBestAudioStream(dashData);
     let audioUrl: string = '';
     if (audioStream) {
@@ -387,7 +425,9 @@ async function fetchAndParseDash(bvid: string, cid: number, qn: number, danmakuU
     }
 
     return {
-      videoUrl: videoUrl,
+      videoUrl: videoStream.baseUrl,
+      backupVideoUrl: firstBackup(videoStream.backupUrl, videoStream.baseUrl),
+      actualQn: videoStream.id,
       audioUrl: audioUrl,
       dashData: dashData,
       acceptDescription: acceptDescription,

@@ -2,6 +2,9 @@ import { DynamicSection } from "../components/DynamicSection";
 
 @Component
 export struct DynamicListPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
 
   build() {
@@ -11,7 +14,8 @@ export struct DynamicListPage {
     }
     .height('100%')
     .width('100%')
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .title("QRCodeView")
     .hideBackButton(true)
     .hideTitleBar(true)
@@ -21,8 +25,8 @@ export struct DynamicListPage {
   HeaderBar() {
     Row() {
       Row() {
-        Circle().width(8).height(8).fill('#FB7299')
-        Text('动态').fontSize(16).fontColor('#EEEEEE')
+        Circle().width(8).height(8).fill(this.accentColor)
+        Text('动态').fontSize(16 + this.fontOffset).fontColor('#EEEEEE')
           .fontWeight(FontWeight.Medium).margin({ left: 4 })
       }
       .onClick(() => {

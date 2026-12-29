@@ -1,5 +1,6 @@
+import { PageGate } from '../utils/PageGate';
 import { VideoCard } from '../model/ContentCard';
-import { getRecommend, resetRecommendCursor } from '../api/RecommendApi';
+import { getRecommend } from '../api/RecommendApi';
 import { VideoCardComponent } from '../components/VideoCardComponent';
 import { LengthMetrics } from '@kit.ArkUI';
 import { BasicDataSource } from '../utils/BasicDataSource';
@@ -23,9 +24,13 @@ let updateCheckedThisLaunch: boolean = false;
 
 @Component
 export struct RcmdPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 状态 =====
   @State videoListCount: number = 0;
+  private pageGate: PageGate = new PageGate();
   private videoDS: BasicDataSource<VideoCard> = new BasicDataSource<VideoCard>();
   @State isLoading: boolean = false;
   @State isRefreshing: boolean = false;
@@ -85,7 +90,8 @@ export struct RcmdPage {
     .width('100%')
     .hideBackButton(true)
     .hideTitleBar(true)
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
   }
 
   // ==========================
@@ -93,8 +99,8 @@ export struct RcmdPage {
   HeaderBar() {
     Row() {
       Row() {
-        Circle().width(8).height(8).fill('#FB7299')
-        Text('推荐').fontSize(16).fontColor('#EEEEEE')
+        Circle().width(8).height(8).fill(this.accentColor)
+        Text('推荐').fontSize(16 + this.fontOffset).fontColor('#EEEEEE')
           .fontWeight(FontWeight.Medium).margin({ left: 4 })
       }
       .onClick(() => {
@@ -112,8 +118,8 @@ export struct RcmdPage {
   MainContent() {
     if (this.firstLoad && this.isLoading && this.videoListCount === 0) {
       Column() {
-        LoadingProgress().width(40).height(40).color('#FB7299')
-        Text('加载中...').fontSize(15).fontColor('#666666').margin({ top: 12 })
+        LoadingProgress().width(40).height(40).color(this.accentColor)
+        Text('加载中...').fontSize(15 + this.fontOffset).fontColor('#666666').margin({ top: 12 })
       }
       .width('100%').height('100%')
       .justifyContent(FlexAlign.Center)
@@ -122,12 +128,12 @@ export struct RcmdPage {
       Column() {
         Text('TRACK LOST').fontSize(40)
         Text(this.errorMessage)
-          .fontSize(14)
+          .fontSize(14 + this.fontOffset)
           .fontColor('#888888')
           .textAlign(TextAlign.Center)
           .margin({ top: 8 })
           .lineHeight(20)
-        Text('点击刷新').fontSize(13).fontColor('#FB7299').margin({ top: 16 })
+        Text('点击刷新').fontSize(13 + this.fontOffset).fontColor(this.accentColor).margin({ top: 16 })
           .onClick(() => {
             this.handleRefresh();
           })
@@ -145,11 +151,11 @@ export struct RcmdPage {
           }, (item: VideoCard) => item.bvid || item.aid.toString())
           ListItem() {
             Row() {
-              if (this.isLoading) {
-                LoadingProgress().width(18).height(18).color('#FB7299')
-                Text('加载更多...').fontSize(13).fontColor('#777777').margin({ left: 6 })
+              if (this.isLoading && !this.isRefreshing) {
+                LoadingProgress().width(18).height(18).color(this.accentColor)
+                Text('加载更多...').fontSize(13 + this.fontOffset).fontColor('#777777').margin({ left: 6 })
               } else if (!this.hasMore) {
-                Text('— 没有更多了 —').fontSize(13).fontColor('#555555')
+                Text('— 没有更多了 —').fontSize(13 + this.fontOffset).fontColor('#555555')
               }
             }
             .width('100%').justifyContent(FlexAlign.Center)
@@ -158,8 +164,10 @@ export struct RcmdPage {
         }
         .width('100%')
         .height('100%')
+        .maintainVisibleContentPosition(true)
+        .onScrollStart(() => { this.pageGate.start(this.isLoading); })
         .onReachEnd(() => {
-          this.handleLoadMore();
+          if (this.pageGate.take()) { this.handleLoadMore(); }
         })
         .edgeEffect(EdgeEffect.Spring)
         .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(20) })
@@ -168,8 +176,11 @@ export struct RcmdPage {
         .defaultFocus(true)
         .cachedCount(1)
       }
+      .onStateChange((status: RefreshStatus) => {
+        if (status === RefreshStatus.OverDrag) { this.pageGate.pull(this.isLoading); }
+      })
       .onRefreshing(() => {
-        this.handleRefresh();
+        if (this.pageGate.take(true)) { this.handleRefresh(); }
       })
       .refreshOffset(60)
       .width('100%').height('100%')
@@ -184,16 +195,13 @@ export struct RcmdPage {
     this.isLoading = true;
     this.errorMessage = '';
 
-    if (isRefresh) {
-      resetRecommendCursor();
-      this.firstLoad = true;
-      this.videoDS.resetData([]);
-      this.videoListCount = 0;
-    }
-
     try {
-      let result = await getRecommend();
-      if (this.firstLoad) {
+      const result = await getRecommend(isRefresh);
+      if (isRefresh && result.items.length === 0 && this.videoListCount > 0) {
+        this.getUIContext().getPromptAction().showToast({ message: '未获取到新推荐，已保留原列表' });
+        return;
+      }
+      if (isRefresh || this.firstLoad) {
         this.videoDS.resetData(result.items);
         this.videoListCount = this.videoDS.totalCount();
         this.firstLoad = false;
@@ -216,8 +224,8 @@ export struct RcmdPage {
   }
 
   private handleRefresh(): void {
+    if (this.isLoading || this.isRefreshing) { return; }
     this.isRefreshing = true;
-    this.hasMore = true;
     this.errorMessage = '';
     this.loadRecommend(true);
   }
@@ -348,13 +356,13 @@ export struct RcmdPage {
   UpdateSheetBuilder() {
     Column() {
       Text('发现新版本 ' + this.latestVersionName())
-        .fontSize(16)
+        .fontSize(16 + this.fontOffset)
         .fontColor('#EEEEEE')
         .fontWeight(FontWeight.Bold)
         .margin({ top: 16, bottom: 4 })
 
       Text(this.latestReleaseTime())
-        .fontSize(12)
+        .fontSize(12 + this.fontOffset)
         .fontColor('#888888')
         .margin({ bottom: 8 })
 
@@ -362,7 +370,7 @@ export struct RcmdPage {
         ForEach(this.latestDescriptionLines(), (line: string, index: number) => {
           ListItem() {
             Text(line)
-              .fontSize(13)
+              .fontSize(13 + this.fontOffset)
               .fontColor('#DDDDDD')
               .width('100%')
           }
@@ -377,9 +385,9 @@ export struct RcmdPage {
 
       Row({ space: 12 }) {
         Button('前往 Github Release 页')
-          .fontSize(13)
+          .fontSize(13 + this.fontOffset)
           .fontColor('#FFFFFF')
-          .backgroundColor('#FB7299')
+          .backgroundColor(this.accentColor)
           .borderRadius(20)
           .height(36)
           .layoutWeight(1)
@@ -388,10 +396,10 @@ export struct RcmdPage {
           })
 
         Button('此版本不再提示')
-          .fontSize(13)
-          .fontColor('#FB7299')
+          .fontSize(13 + this.fontOffset)
+          .fontColor(this.accentColor)
           .backgroundColor(Color.Transparent)
-          .border({ width: 1, color: '#FB7299' })
+          .border({ width: 1, color: this.accentColor })
           .borderRadius(20)
           .height(36)
           .layoutWeight(1)
@@ -412,7 +420,7 @@ export struct RcmdPage {
   AnnouncementSheetBuilder() {
     Column() {
       Text('公告')
-        .fontSize(16)
+        .fontSize(16 + this.fontOffset)
         .fontColor('#EEEEEE')
         .fontWeight(FontWeight.Bold)
         .margin({ top: 16, bottom: 12 })
@@ -421,7 +429,7 @@ export struct RcmdPage {
         ForEach(this.broadcastContentLines(), (line: string, index: number) => {
           ListItem() {
             Text(line)
-              .fontSize(13)
+              .fontSize(13 + this.fontOffset)
               .fontColor('#DDDDDD')
               .width('100%')
           }
@@ -435,9 +443,9 @@ export struct RcmdPage {
       .defaultFocus(true)
 
       Button('知道了')
-        .fontSize(14)
+        .fontSize(14 + this.fontOffset)
         .fontColor('#FFFFFF')
-        .backgroundColor('#FB7299')
+        .backgroundColor(this.accentColor)
         .borderRadius(20)
         .height(36)
         .width('65%')

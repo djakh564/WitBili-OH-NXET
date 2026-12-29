@@ -6,6 +6,8 @@ import { ArticleCard } from '../model/ContentCard';
 
 @Component
 export struct ArticleDetailPage {
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ==== 资源定义 ====
   @State pageParam: ArticleCard = new ArticleCard();
@@ -28,7 +30,7 @@ export struct ArticleDetailPage {
       .width('100%')
 
       Row() {
-        Text('<').fontSize(18).fontColor('#FB7299').width(24).textAlign(TextAlign.Center)
+        Text('<').fontSize(18).fontColor(this.accentColor).width(24).textAlign(TextAlign.Center)
         Text('返回').fontSize(15).fontColor('#EEEEEE').margin({ left: 4 })
       }
       .width('30%')
@@ -44,7 +46,8 @@ export struct ArticleDetailPage {
     }
     .height('100%')
     .width('100%')
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .hideBackButton(true)
     .hideTitleBar(true)
     .onReady((context: NavDestinationContext) => {

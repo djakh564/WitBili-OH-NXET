@@ -10,12 +10,13 @@ import { UserCard } from '../model/UserCard';
 import { VideoCard } from '../model/ContentCard';
 import { VideoPage } from '../model/VideoPage';
 import { UserCardComponent } from './UserCardComponent';
-import { getFullVideoDetail } from '../api/VideoDetailApi';
+import { getVideoDetail, getVideoTags } from '../api/VideoDetailApi';
 import { likeVideo, addCoin, addVideoToFavFolders, checkHasLiked, checkCoinCount, checkHasFavoured } from '../api/VideoActionApi';
 import { getUserCreatedFavFolders } from '../api/UserApi';
 import { FavFolder } from '../model/FavFolder';
 import { addToView } from '../api/HistoryApi';
 import { av2bv, formatCount } from '../api/CommonApi';
+import { isWatchQn, selectWatchQn } from '../utils/QualityPolicy';
 import { getVideoQualities, VideoQuality } from '../api/VideoDetailApi';
 
 /** bindMenu 菜单项 */
@@ -28,6 +29,8 @@ interface MenuAction {
 export struct VideoDetailArc {
   // ===== 从父页面传入的参数 =====
   @Prop @Watch('onPageParamChanged') pageParam: VideoCard = new VideoCard();
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('FontOffset') fontOffset: number = 0;
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 组件内部状态（原 @Prop/@Link 改为 @State，由 aboutToAppear 加载） =====
   @State up: UserCard = new UserCard();
@@ -61,9 +64,22 @@ export struct VideoDetailArc {
   // ===== 清晰度 =====
   @State qualities: VideoQuality[] = [];
   @State selectedQn: number = 80;
+  private requestedQn: number = 80;
+  private qualityRequest: number = 0;
+  private detailRequest: number = 0;
+  private loadingKey: string = '';
+
+  aboutToDisappear(): void {
+    this.detailRequest++;
+    this.qualityRequest++;
+    this.loadingKey = '';
+  }
 
   // ===== 生命周期：加载数据 =====
   aboutToAppear(): void {
+    const preferred = AppStorage.get<number>('PreferredQn') ?? 80;
+    this.requestedQn = isWatchQn(preferred) ? preferred : 80;
+    this.selectedQn = this.requestedQn;
     if (this.pageParam && (this.pageParam.bvid || this.pageParam.aid > 0)) {
       this.loadVideoDetail();
     }
@@ -76,7 +92,7 @@ export struct VideoDetailArc {
   }
 
   onPagesChanged(): void {
-    if (this.pageParam.aid > 0 && this.pages && this.pages.length > 0) {
+    if ((this.pageParam.aid > 0 || this.pageParam.bvid) && this.pages.length > 0) {
       this.loadQualities();
     }
   }
@@ -84,12 +100,17 @@ export struct VideoDetailArc {
   // ===== 数据加载方法 =====
 
   private async loadVideoDetail(): Promise<void> {
+    const key = this.pageParam.bvid || String(this.pageParam.aid);
+    if (key === this.loadingKey) { return; }
+    this.loadingKey = key;
+    const request = ++this.detailRequest;
     this.isLoading = true;
     this.loadError = '';
     try {
       let bvid: string = this.pageParam.bvid;
       let aid: number = this.pageParam.aid;
-      let result = await getFullVideoDetail(bvid, aid > 0 ? aid : undefined);
+      const result = await getVideoDetail(bvid, aid > 0 ? aid : undefined);
+      if (request !== this.detailRequest) { return; }
       // pages 先赋值，保持与 @Watch('onPagesChanged') 的数据流向一致
       this.pages = result.pages;
       this.up = result.up;
@@ -104,6 +125,8 @@ export struct VideoDetailArc {
       this.coin = result.coin;
       this.favorite = result.favorite;
       this.share = result.share;
+      // Updating the watched card must not launch a second detail request.
+      this.isLoading = false;
       this.pageParam = result.pageParam;
       console.info('[VideoDetail] 详情加载成功: ' + result.pageParam.title);
 
@@ -111,26 +134,32 @@ export struct VideoDetailArc {
       let aidNum: number = result.pageParam.aid || aid;
       this.bv = result.pageParam.bvid !== '' ? result.pageParam.bvid : av2bv(aidNum);
 
+      getVideoTags(this.bv).then((tags: string[]) => {
+        if (request === this.detailRequest) { this.tags = tags; }
+      }).catch(() => { console.warn('[VideoDetail] 标签暂不可用'); });
+
       // 异步查询点赞/投币状态
       if (aidNum > 0) {
-        this.loadActionStatus(aidNum);
+        this.loadActionStatus(aidNum, request);
       }
-
-      this.isLoading = false;
     } catch (e) {
+      if (request !== this.detailRequest) { return; }
       this.isLoading = false;
       this.loadError = '视频详情加载失败: ' + String(e);
       console.error('[VideoDetail] 详情加载失败:', String(e));
+    } finally {
+      if (request === this.detailRequest) { this.loadingKey = ''; }
     }
   }
 
-  private async loadActionStatus(aid: number): Promise<void> {
+  private async loadActionStatus(aid: number, request: number): Promise<void> {
     try {
       let results = await Promise.all([
         checkHasLiked(aid),
         checkCoinCount(aid),
         checkHasFavoured(aid)
       ]);
+      if (request !== this.detailRequest) { return; }
       this.isLiked = results[0];
       this.coinsGiven = results[1];
       this.isFavoured = results[2];
@@ -147,7 +176,7 @@ export struct VideoDetailArc {
     ListItem() {
       Column() {
         LoadingProgress().width(36).height(36)
-        Text('加载中...').fontSize(13).fontColor('#888888').margin({ top: 8 })
+        Text('加载中...').fontSize(13 + this.fontOffset).fontColor('#888888').margin({ top: 8 })
       }
       .width('92%').alignItems(HorizontalAlign.Center).justifyContent(FlexAlign.Center)
       .padding({ top: 60, bottom: 60 })
@@ -159,8 +188,8 @@ export struct VideoDetailArc {
     ListItem() {
       Column() {
         Text('⚠').fontSize(40).fontColor('#888888')
-        Text(this.loadError).fontSize(13).fontColor('#888888').margin({ top: 8 })
-        Text('点击重试').fontSize(12).fontColor('#FB7299').margin({ top: 12 })
+        Text(this.loadError).fontSize(13 + this.fontOffset).fontColor('#888888').margin({ top: 8 })
+        Text('点击重试').fontSize(12).fontColor(this.accentColor).margin({ top: 12 })
           .onClick(() => {
             this.loadVideoDetail();
           })
@@ -176,14 +205,14 @@ export struct VideoDetailArc {
   favFolderSheetBuilder() {
     Column() {
       Text('选择收藏夹')
-        .fontSize(15).fontColor('#FFFFFF').fontWeight(FontWeight.Bold)
+        .fontSize(15 + this.fontOffset).fontColor('#FFFFFF').fontWeight(FontWeight.Bold)
         .margin({ top: 14, bottom: 10 })
 
       if (this.favLoading) {
         LoadingProgress().width(28).height(28).margin({ top: 24 })
       } else if (this.favFolders.length === 0) {
         Text('暂未创建收藏夹\n请先在网页版或手机版创建')
-          .fontSize(13)
+          .fontSize(13 + this.fontOffset)
           .fontColor('#999999')
           .margin({ top: 20 })
           .textAlign(TextAlign.Center)
@@ -197,12 +226,12 @@ export struct VideoDetailArc {
                   this.selectedFolderMlids.indexOf(folder.mlid) >= 0 ? $r("sys.symbol.checkmark_square_fill") :
                     $r("sys.symbol.square"))
                   .fontSize(18)
-                  .fontColor([this.selectedFolderMlids.indexOf(folder.mlid) >= 0 ? '#FB7299' : '#666666'])
+                  .fontColor([this.selectedFolderMlids.indexOf(folder.mlid) >= 0 ? this.accentColor : '#666666'])
                   .margin({ right: 8 })
 
                 Text(folder.name)
-                  .fontSize(14)
-                  .fontColor(this.selectedFolderMlids.indexOf(folder.mlid) >= 0 ? '#FB7299' : '#DDDDDD')
+                  .fontSize(14 + this.fontOffset)
+                  .fontColor(this.selectedFolderMlids.indexOf(folder.mlid) >= 0 ? this.accentColor : '#DDDDDD')
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .layoutWeight(1)
@@ -255,10 +284,10 @@ export struct VideoDetailArc {
       Button(this.selectedFolderMlids.length > 0 ? '确认' : '取消收藏')
         .width('50%')
         .height(36)
-        .backgroundColor(this.selectedFolderMlids.length > 0 ? '#FB7299' : '#555555')
+        .backgroundColor(this.selectedFolderMlids.length > 0 ? this.accentColor : '#555555')
         .borderRadius(18)
         .fontColor('#FFFFFF')
-        .fontSize(14)
+        .fontSize(14 + this.fontOffset)
         .margin({ top: 8, bottom: 14 })
         .enabled(!this.favLoading)
         .onClick(() => {
@@ -277,14 +306,15 @@ export struct VideoDetailArc {
       Radio({ value: String(page.page), group: 'videoPage' })
         .checked(this.currentPage === page.page)
         .onChange((isChecked: boolean) => {
-          if (isChecked) {
+          if (isChecked && this.currentPage !== page.page) {
             this.currentPage = page.page;
+            this.loadQualities();
             console.info('[VideoDetail] 切换分P:', page.page, page.part);
           }
         })
 
       Column() {
-        Text('P' + page.page).fontSize(11).fontColor('#FB7299').fontWeight(FontWeight.Medium)
+        Text('P' + page.page).fontSize(11).fontColor(this.accentColor).fontWeight(FontWeight.Medium)
         Text(page.part)
           .fontSize(10)
           .fontColor('#999999')
@@ -337,10 +367,10 @@ export struct VideoDetailArc {
         // ── 3. 标题 ──
         ListItem() {
           Text(this.pageParam.title)
-            .fontSize(16)
+            .fontSize(16 + this.fontOffset)
             .fontColor('#FFFFFF')
             .fontWeight(FontWeight.Bold)
-            .lineHeight(22)
+            .lineHeight(22 + this.fontOffset)
             .width('92%')
             .textAlign(TextAlign.Start)
         }
@@ -378,29 +408,15 @@ export struct VideoDetailArc {
               .fontSize(18)
               .fontColor(['#FFFFFF'])
               .margin({ right: 6 })
-            Text('播放视频').fontSize(17).fontColor('#FFFFFF').fontWeight(FontWeight.Bold)
+            Text('播放视频').fontSize(17 + this.fontOffset).fontColor('#FFFFFF').fontWeight(FontWeight.Bold)
           }
           .width('88%')
           .height(48)
-          .backgroundColor('#FB7299')
+          .backgroundColor(this.accentColor)
           .borderRadius(24)
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
-            let cid: number = this.getCurrentCid();
-            if (cid <= 0 && this.pages.length > 0) {
-              cid = this.pages[0].cid;
-            }
-            console.info('[VideoDetail] 跳转播放页, aid:', this.pageParam.aid,
-              'cid:', cid, 'qn:', this.selectedQn);
-            let playParam: Record<string, Object> = {
-              'videoCard': this.pageParam,
-              'cid': cid,
-              'qn': this.selectedQn
-            };
-            this.pageStack.pushPath({
-              name: 'VideoPlayer',
-              param: playParam
-            });
+            this.playCurrent();
           })
         }
 
@@ -413,26 +429,25 @@ export struct VideoDetailArc {
                 Scroll() {
                   Row({ space: 6 }) {
                     ForEach(this.qualities, (item: VideoQuality) => {
-                      if (item.qn !== 120 && item.qn !== 116) {
-                        Text(item.name)
-                          .fontSize(12)
-                          .fontColor(item.qn === this.selectedQn ? '#FB7299' : '#CCCCCC')
-                          .fontWeight(item.qn === this.selectedQn ? FontWeight.Bold : FontWeight.Regular)
-                          .padding({
-                            left: 10,
-                            right: 10,
-                            top: 4,
-                            bottom: 4
-                          })
-                          .borderRadius(12)
-                          .backgroundColor(item.qn === this.selectedQn
-                            ? 'rgba(251,114,153,0.15)'
-                            : 'rgba(66,66,66,0.4)')
-                          .onClick(() => {
-                            this.selectedQn = item.qn;
-                            console.info('[VideoDetail] 切换清晰度:', item.name, 'qn=' + item.qn);
-                          })
-                      }
+                      Text(item.name)
+                        .fontSize(12)
+                        .fontColor(item.qn === this.selectedQn ? this.accentColor : '#CCCCCC')
+                        .fontWeight(item.qn === this.selectedQn ? FontWeight.Bold : FontWeight.Regular)
+                        .padding({
+                          left: 10,
+                          right: 10,
+                          top: 4,
+                          bottom: 4
+                        })
+                        .borderRadius(12)
+                        .backgroundColor(item.qn === this.selectedQn
+                          ? '#26' + this.accentColor.slice(1)
+                          : 'rgba(66,66,66,0.4)')
+                        .onClick(() => {
+                          this.requestedQn = item.qn;
+                          this.selectedQn = item.qn;
+                          console.info('[VideoDetail] 切换清晰度:', item.name, 'qn=' + item.qn);
+                        })
                     }, (item: VideoQuality) => String(item.qn))
                   }
                 }
@@ -487,7 +502,7 @@ export struct VideoDetailArc {
           Scroll() {
             Text() {
               ForEach(this.tags, (tag: string, index: number) => {
-                Span(tag).fontSize(13).fontColor('#FB7299')
+                Span(tag).fontSize(13 + this.fontOffset).fontColor(this.accentColor)
                   .padding({
                     left: 4,
                     right: 4,
@@ -499,7 +514,7 @@ export struct VideoDetailArc {
                     this.pageStack.pushPath({ name: 'SearchResultPage', param: tag });
                   })
                 if (index < this.tags.length - 1) {
-                  Span(' / ').fontSize(13).fontColor('#555555')
+                  Span(' / ').fontSize(13 + this.fontOffset).fontColor('#555555')
                 }
               }, (tag: string) => tag)
             }
@@ -514,14 +529,14 @@ export struct VideoDetailArc {
         ListItem() {
           Column() {
             Text(this.desc)
-              .fontSize(13)
+              .fontSize(13 + this.fontOffset)
               .fontColor('#BBBBBB')
-              .lineHeight(18)
+              .lineHeight(18 + this.fontOffset)
               .maxLines(this.descExpanded ? 100 : 1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
             Text(this.descExpanded ? '↑ 收起' : '↓ 展开').fontSize(11)
-              .fontColor('#FB7299').margin({ top: 4 })
+              .fontColor(this.accentColor).margin({ top: 4 })
           }
           .width('92%')
           .onClick(() => {
@@ -568,11 +583,11 @@ export struct VideoDetailArc {
             Column() {
               SymbolGlyph($r("sys.symbol.hand_thumbsup_fill"))
                 .fontSize(28)
-                .fontColor([this.isLiked ? '#FB7299' : '#BBBBBB'])
+                .fontColor([this.isLiked ? this.accentColor : '#BBBBBB'])
 
               Text(formatCount(this.like))
                 .fontSize(11)
-                .fontColor(this.isLiked ? '#FB7299' : '#999999')
+                .fontColor(this.isLiked ? this.accentColor : '#999999')
                 .margin({ top: 3 })
             }
             .layoutWeight(1)
@@ -585,20 +600,20 @@ export struct VideoDetailArc {
             Column() {
               SymbolGlyph($r("sys.symbol.smallcircle_filled_circle"))
                 .fontSize(28)
-                .fontColor([this.coinsGiven > 0 ? '#FB7299' : '#BBBBBB'])
+                .fontColor([this.coinsGiven > 0 ? this.accentColor : '#BBBBBB'])
 
               Text(formatCount(this.coin))
                 .fontSize(11)
-                .fontColor(this.coinsGiven > 0 ? '#FB7299' : '#999999')
+                .fontColor(this.coinsGiven > 0 ? this.accentColor : '#999999')
                 .margin({ top: 3 })
 
               // 投币进度指示（小点，空心→实心）
               Row() {
                 Circle().width(5).height(5)
-                  .fill(this.coinsGiven >= 1 ? '#FB7299' : '#555555')
+                  .fill(this.coinsGiven >= 1 ? this.accentColor : '#555555')
                   .margin({ right: 3 })
                 Circle().width(5).height(5)
-                  .fill(this.coinsGiven >= 2 ? '#FB7299' : '#555555')
+                  .fill(this.coinsGiven >= 2 ? this.accentColor : '#555555')
               }
               .margin({ top: 2 })
               .justifyContent(FlexAlign.Center)
@@ -613,11 +628,11 @@ export struct VideoDetailArc {
             Column() {
               SymbolGlyph($r("sys.symbol.star"))
                 .fontSize(28)
-                .fontColor([this.isFavoured ? '#FB7299' : '#BBBBBB'])
+                .fontColor([this.isFavoured ? this.accentColor : '#BBBBBB'])
 
               Text(formatCount(this.favorite))
                 .fontSize(11)
-                .fontColor(this.isFavoured ? '#FB7299' : '#999999')
+                .fontColor(this.isFavoured ? this.accentColor : '#999999')
                 .margin({ top: 3 })
             }
             .layoutWeight(1)
@@ -639,7 +654,7 @@ export struct VideoDetailArc {
         // ── 12. 更多按钮 ──
         ListItem() {
           Row() {
-            Text('∷ 更多').fontSize(15).fontColor('#999999')
+            Text('∷ 更多').fontSize(15 + this.fontOffset).fontColor('#999999')
           }
           .width('88%')
           .height(42)
@@ -648,12 +663,7 @@ export struct VideoDetailArc {
           .justifyContent(FlexAlign.Center)
           .bindMenu(new Array<MenuAction>(
             {
-              value: '缓存', action: () => {
-                console.info('[More] 缓存');
-              }
-            },
-            {
-              value: '流转', action: () => {
+              value: '分享二维码', action: () => {
                 this.pageStack.pushPath({ name: 'QrCode', param: 'https://www.bilibili.com/video/' + this.bv });
               }
             },
@@ -707,6 +717,21 @@ export struct VideoDetailArc {
   }
 
   // ===== 工具：获取当前分P的 cid =====
+  private playCurrent(): void {
+    const names = this.pageStack.getAllPathName();
+    if (names[names.length - 1] === 'VideoPlayer') { return; }
+    const current = this.getCurrentCid();
+    const cid = current > 0 ? current : (this.pages[0]?.cid ?? 0);
+    if (cid <= 0) {
+      this.toast('未获取到分P信息，请重试');
+      return;
+    }
+    const params: Record<string, Object> = {
+      'videoCard': this.pageParam, 'cid': cid, 'qn': this.selectedQn
+    };
+    this.pageStack.pushPath({ name: 'VideoPlayer', param: params });
+  }
+
   private getCurrentCid(): number {
     if (!this.pages || !Array.isArray(this.pages) || this.pages.length === 0) {
       console.warn('[VideoDetail] pages 无效，返回默认 cid=0');
@@ -722,6 +747,9 @@ export struct VideoDetailArc {
 
   // ===== 加载清晰度列表 =====
   private async loadQualities(): Promise<void> {
+    const request = ++this.qualityRequest;
+    this.qualities = [];
+    this.selectedQn = this.requestedQn;
     let aid: number = this.pageParam.aid;
     let cid: number = this.getCurrentCid();
     let bvid: string = this.pageParam.bvid;
@@ -729,17 +757,19 @@ export struct VideoDetailArc {
       bvid = av2bv(aid);
     }
     try {
-      let list: VideoQuality[] = await getVideoQualities(bvid, cid);
-      if (list.length > 0) {
-        this.qualities = list;
-        // 默认选第一个（最高清晰度）
-        this.selectedQn = Math.min(list[0].qn, 80);
-        console.info('[VideoDetail] 清晰度列表加载完成: ' + list.length + ' 项');
-        for (let i: number = 0; i < list.length; i++) {
-          console.info(
-            '  [' + i + '] name=' + list[i].name + ' qn=' + list[i].qn);
-        }
+      const list = await getVideoQualities(bvid, cid);
+      if (request !== this.qualityRequest || cid !== this.getCurrentCid()) {
+        return;
       }
+      const available: number[] = [];
+      this.qualities = list.filter((item: VideoQuality) => {
+        if (!isWatchQn(item.qn) || available.includes(item.qn)) {
+          return false;
+        }
+        available.push(item.qn);
+        return true;
+      });
+      this.selectedQn = selectWatchQn(available, this.requestedQn) || this.requestedQn;
     } catch (e) {
       console.warn('[VideoDetail] 加载清晰度列表失败:', String(e));
     }

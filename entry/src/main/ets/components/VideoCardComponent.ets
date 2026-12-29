@@ -7,6 +7,8 @@ import { VideoCard } from '../model/ContentCard';
 @Reusable
 @Component
 export struct VideoCardComponent {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   // ===== 对外属性 =====
   @Prop card: VideoCard = new VideoCard();
   @Prop color: string = "";
@@ -38,7 +40,7 @@ export struct VideoCardComponent {
           Row() {
             SymbolGlyph($r("sys.symbol.play_fill")).fontSize(8).fontColor(['#FFFFFF'])
             Text(this.formatView(this.card.formatedView))
-              .fontSize(8)
+              .fontSize(10)
               .fontColor('#FFFFFF')
               .margin({ left: 2 })
               .fontWeight(FontWeight.Medium)
@@ -63,10 +65,10 @@ export struct VideoCardComponent {
         Column() {
           // 标题（最多 3 行，超出省略）
           Text(this.card.title)
-            .fontSize(11)
+            .fontSize(11 + this.fontOffset)
             .fontColor('#EEEEEE')
             .fontWeight(FontWeight.Medium)
-            .lineHeight(18)
+            .lineHeight(18 + this.fontOffset)
             .maxLines(3)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
@@ -79,9 +81,9 @@ export struct VideoCardComponent {
             Circle()
               .width(8)
               .height(8)
-              .fill('#3D3D3D')
+              .fill(this.accentColor)
             Text(this.card.upName)
-              .fontSize(9)
+              .fontSize(Math.max(10, 10 + this.fontOffset))
               .fontColor('#999999')
               .margin({ left: 3 })
               .maxLines(1)
@@ -92,7 +94,7 @@ export struct VideoCardComponent {
           .width('100%')
           .alignItems(VerticalAlign.Center)
         }
-        .height(70)
+        .height(72 + 4 * this.fontOffset)
         .padding({ left: 8 })
         .layoutWeight(1)
       }

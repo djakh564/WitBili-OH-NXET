@@ -131,6 +131,7 @@ export struct LoginPage {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(Color.Black)
     .hideBackButton(true)
     .hideTitleBar(true)
   }

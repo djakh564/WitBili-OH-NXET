@@ -7,11 +7,14 @@
 import { ArcList, ArcListItem } from "@ohos.arkui.ArcList";
 import { LengthMetrics } from "@kit.ArkUI";
 import { UserCard } from "../model/UserCard";
-import { getMyAccountInfo, MyAccountInfo } from "../api/LoginApi";
+import { VideoListPageParams } from "../pages/VideoListPage";
+import { getCookieValue, getMyAccountInfo } from "../api/LoginApi";
 
 
 @Component
 export struct NavMenu {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   @Consume('pageStack') pageStack: NavPathStack;
 
   build() {
@@ -19,8 +22,8 @@ export struct NavMenu {
       ArcList({ initialIndex: 1 }) {
         ArcListItem() {
           Row() {
-            SymbolGlyph($r("sys.symbol.discover_fill")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('推荐').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
+            SymbolGlyph($r("sys.symbol.discover_fill")).fontSize(20).fontColor([this.accentColor]).width(32)
+            Text('推荐').fontSize(17 + this.fontOffset).fontColor('#EEEEEE').margin({ left: 8 })
           }
           .width('80%')
           .padding({ top: 14, bottom: 14, left: 16 })
@@ -33,34 +36,22 @@ export struct NavMenu {
 
         ArcListItem() {
           Row() {
-            SymbolGlyph($r("sys.symbol.worldclock")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('动态').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
+            SymbolGlyph($r("sys.symbol.worldclock")).fontSize(20).fontColor([this.accentColor]).width(32)
+            Text('动态').fontSize(17 + this.fontOffset).fontColor('#EEEEEE').margin({ left: 8 })
           }
           .width('80%')
           .padding({ top: 14, bottom: 14, left: 16 })
           .borderRadius(10)
           .backgroundColor('#161616')
           .onClick(() => {
-            let accountData: string = AppStorage.get<string>('AccountData') || '';
-            console.info('[NavMenu]data = ' + accountData);
-            if (accountData === 'null') {
-              console.info('[NavMenu] 未登录，前往Loginpage ');
-              this.navigateTo('Login');
-            } else {
-              console.info('[NavMenu] 已登录 ');
-              getMyAccountInfo().then((my: MyAccountInfo | null) => {
-                if (my !== null && my !== undefined) {
-                  this.navigateTo('DynamicListPage')
-                }
-              })
-            }
+            this.openAccountPage('DynamicListPage');
           })
         }
 
         ArcListItem() {
           Row() {
-            SymbolGlyph($r("sys.symbol.magnifyingglass")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('搜索').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
+            SymbolGlyph($r("sys.symbol.magnifyingglass")).fontSize(20).fontColor([this.accentColor]).width(32)
+            Text('搜索').fontSize(17 + this.fontOffset).fontColor('#EEEEEE').margin({ left: 8 })
           }
           .width('80%')
           .padding({ top: 14, bottom: 14, left: 16 })
@@ -73,84 +64,59 @@ export struct NavMenu {
 
         ArcListItem() {
           Row() {
-            SymbolGlyph($r("sys.symbol.person")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('个人').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
+            SymbolGlyph($r("sys.symbol.person")).fontSize(20).fontColor([this.accentColor]).width(32)
+            Text('个人').fontSize(17 + this.fontOffset).fontColor('#EEEEEE').margin({ left: 8 })
           }
           .width('80%')
           .padding({ top: 14, bottom: 14, left: 16 })
           .borderRadius(10)
           .backgroundColor('#161616')
           .onClick(() => {
-            let accountData: string = AppStorage.get<string>('AccountData') || '';
-            console.info('[NavMenu]data = ' + accountData);
-            if (accountData === 'null') {
-              console.info('[NavMenu] 未登录，前往Loginpage ');
-              this.navigateTo('Login');
-            } else {
-              console.info('[NavMenu] 已登录 ');
-              getMyAccountInfo().then((my: MyAccountInfo | null) => {
-                if (my !== null && my !== undefined) {
-                  this.navigateTo('UserDetailPage', new UserCard(my.uname, "", my.mid));
-                }
-              })
-            }
+            this.openAccountPage('UserDetailPage');
           })
         }
 
         ArcListItem() {
           Row() {
-            SymbolGlyph($r("sys.symbol.envelope")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('私信').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
+            SymbolGlyph($r("sys.symbol.envelope")).fontSize(20).fontColor([this.accentColor]).width(32)
+            Text('私信').fontSize(17 + this.fontOffset).fontColor('#EEEEEE').margin({ left: 8 })
           }
           .width('80%')
           .padding({ top: 14, bottom: 14, left: 16 })
           .borderRadius(10)
           .backgroundColor('#161616')
           .onClick(() => {
-            let accountData: string = AppStorage.get<string>('AccountData') || '';
-            console.info('[NavMenu]data = ' + accountData);
-            if (accountData === 'null') {
-              console.info('[NavMenu] 未登录，前往Loginpage ');
-              this.navigateTo('Login');
-            } else {
-              console.info('[NavMenu] 已登录 ');
-              getMyAccountInfo().then((my: MyAccountInfo | null) => {
-                if (my !== null && my !== undefined) {
-                  this.navigateTo('MessageListPage')
-                }
-              })
-            }
+            this.openAccountPage('MessageListPage');
           })
         }
 
         ArcListItem() {
           Row() {
-            SymbolGlyph($r("sys.symbol.gearshape")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('设置').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
+            SymbolGlyph($r("sys.symbol.gearshape")).fontSize(20).fontColor([this.accentColor]).width(32)
+            Text('设置').fontSize(17 + this.fontOffset).fontColor('#EEEEEE').margin({ left: 8 })
           }
           .width('80%')
           .padding({ top: 14, bottom: 14, left: 16 })
           .borderRadius(10)
           .backgroundColor('#161616')
           .onClick(() => {
-            this.getUIContext().getPromptAction().showToast({ message: "对应功能未完成，给你看图吧" })
-            this.navigateTo('ImageViewer', "https://t.alcy.cc/mp");
+            this.pageStack.replacePathByName('SettingsPage', undefined);
           })
         }
 
         ArcListItem() {
-          Row() {
-            SymbolGlyph($r("sys.symbol.arrowshape_down_to_line_fill")).fontSize(20).fontColor(['#FB7299']).width(32)
-            Text('缓存').fontSize(17).fontColor('#EEEEEE').margin({ left: 8 })
-          }
-          .width('80%')
-          .padding({ top: 14, bottom: 14, left: 16 })
-          .borderRadius(10)
-          .backgroundColor('#161616')
-          .onClick(() => {
-            this.getUIContext().getPromptAction().showToast({ message: "对应功能未完成，给你看图吧" })
-            this.navigateTo('ImageViewer', "https://t.alcy.cc/mp");
-          })
+          Text('稍后再看').fontSize(17 + this.fontOffset).fontColor('#EEEEEE')
+            .width('80%').padding(14).borderRadius(10).backgroundColor('#161616')
+            .onClick(() => {
+              this.openAccountPage('VideoListPage', new VideoListPageParams('watchLater', '稍后再看'));
+            })
+        }
+        ArcListItem() {
+          Text('观看历史').fontSize(17 + this.fontOffset).fontColor('#EEEEEE')
+            .width('80%').padding(14).borderRadius(10).backgroundColor('#161616')
+            .onClick(() => {
+              this.openAccountPage('VideoListPage', new VideoListPageParams('history', '观看历史'));
+            })
         }
       }
       .width('100%')
@@ -169,6 +135,41 @@ export struct NavMenu {
     .backgroundBlurStyle(BlurStyle.BACKGROUND_THIN)
   }
 
+  private checkingAccount: boolean = false;
+
+  private async openAccountPage(target: string, params?: VideoListPageParams): Promise<void> {
+    if (this.checkingAccount) {
+      return;
+    }
+    if (!getCookieValue('SESSDATA')) {
+      this.pageStack.replacePathByName('Login', undefined);
+      return;
+    }
+    if (target !== 'UserDetailPage') {
+      if (params) {
+        this.pageStack.replacePathByName(target, params);
+      } else {
+        this.navigateTo(target);
+      }
+      return;
+    }
+    this.checkingAccount = true;
+    try {
+      const my = await getMyAccountInfo();
+      const names = this.pageStack.getAllPathName();
+      if (names[names.length - 1] !== 'Menu') {
+        return;
+      }
+      if (!my) {
+        this.getUIContext().getPromptAction().showToast({ message: '无法获取账号，请检查网络或登录状态' });
+        return;
+      }
+      this.navigateTo(target, new UserCard(my.uname, '', my.mid));
+    } finally {
+      this.checkingAccount = false;
+    }
+  }
+
   private navigateTo(targetPageName: string, param?: Object) {
     const allPageNames = this.pageStack.getAllPathName();
     const stackSize = allPageNames.length;
@@ -176,10 +177,14 @@ export struct NavMenu {
       console.warn('[NavMenu] 页面不足，无法执行操作');
       return;
     }
-    const previousPageName = allPageNames[stackSize - 2];
-    this.pageStack.pop();
-    if (previousPageName !== targetPageName) {
-      this.pageStack.replacePathByName(targetPageName, param);
+    if (allPageNames[stackSize - 1] !== 'Menu') {
+      return;
     }
+    // 只替换弹出的菜单；回到已打开的栏目时复用原页面和滚动位置。
+    if (allPageNames.includes(targetPageName)) {
+      this.pageStack.popToName(targetPageName);
+      return;
+    }
+    this.pageStack.replacePathByName(targetPageName, param);
   }
 }

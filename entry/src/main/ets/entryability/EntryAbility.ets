@@ -1,3 +1,4 @@
+import { playbackScreen } from '../utils/PlaybackScreen';
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -20,6 +21,7 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageCreate');
+    playbackScreen.attach(windowStage);
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, 'testTag', 'Failed to load content: %{public}s', JSON.stringify(err));
@@ -27,40 +29,22 @@ export default class EntryAbility extends UIAbility {
       }
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
     });
-    let isKeepScreenOn: boolean = true;
-    try {
-      window.getLastWindow(this.context, (err: BusinessError, data) => {
-        const errCode: number = err.code;
-        if (errCode) {
-          console.error(`Failed to obtain the top window. Cause code: ${err.code}, message: ${err.message}`);
-          return;
-        }
-        console.info(`Succeeded in obtaining the top window. Window id: ${data.getWindowProperties().id}`);
-        data.setWindowKeepScreenOn(isKeepScreenOn, (err: BusinessError) => {
-          const errCode: number = err.code;
-          if (errCode) {
-            console.error('Failed to set the screen to be always on. Cause: ' + JSON.stringify(err));
-            return;
-          }
-          console.info('Succeeded in setting the screen to be always on.');
-        });
-      });
-    } catch (exception) {
-      console.error('Failed to set the screen to be always on. Cause: ' + JSON.stringify(exception));
-    }
   }
 
   onWindowStageDestroy(): void {
+    playbackScreen.attach();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageDestroy');
   }
 
   onForeground(): void {
+    playbackScreen.setForeground(true);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onForeground');
     let context: common.UIAbilityContext = this.context;
     AppStorage.setOrCreate("UiAbilityContext", context);
   }
 
   onBackground(): void {
+    playbackScreen.setForeground(false);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
   }
 }

@@ -31,6 +31,8 @@ const TYPE_OPTIONS: TypeOption[] = [
 
 @Component
 export struct DynamicSection {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   @Consume('pageStack') pageStack: NavPathStack;
   /** mid=0 加载首页动态，mid>0 加载用户空间动态 */
   @Prop mid: number = 0;
@@ -64,8 +66,8 @@ export struct DynamicSection {
       if (this.firstLoad && this.isLoading && this.dynamicCount === 0) {
         // 首次加载
         Column() {
-          LoadingProgress().width(40).height(40).color('#FB7299')
-          Text('加载中...').fontSize(15).fontColor('#666666').margin({ top: 12 })
+          LoadingProgress().width(40).height(40).color(this.accentColor)
+          Text('加载中...').fontSize(15 + this.fontOffset).fontColor('#666666').margin({ top: 12 })
         }
         .width('100%').height('100%')
         .justifyContent(FlexAlign.Center)
@@ -74,9 +76,9 @@ export struct DynamicSection {
         // 没有动态
         Column() {
           Text(this.mid === 0 ? '暂无动态' : 'TA还没有发过动态')
-            .fontSize(14).fontColor('#888888')
+            .fontSize(14 + this.fontOffset).fontColor('#888888')
             .textAlign(TextAlign.Center).lineHeight(20)
-          Text('点击刷新').fontSize(13).fontColor('#FB7299').margin({ top: 16 })
+          Text('点击刷新').fontSize(13 + this.fontOffset).fontColor(this.accentColor).margin({ top: 16 })
             .onClick(() => {
               this.handleRefresh();
             })
@@ -100,8 +102,8 @@ export struct DynamicSection {
                   Row({ space: 10 }) {
                     ForEach(TYPE_OPTIONS, (opt: TypeOption) => {
                       Text(opt.label)
-                        .fontSize(12)
-                        .fontColor(this.currentType === opt.value ? '#FB7299' : '#777777')
+                        .fontSize(12 + this.fontOffset)
+                        .fontColor(this.currentType === opt.value ? this.accentColor : '#777777')
                         .fontWeight(this.currentType === opt.value
                           ? FontWeight.Medium : FontWeight.Regular)
                         .onClick(() => {
@@ -131,7 +133,7 @@ export struct DynamicSection {
             ListItem() {
               Row() {
                 if (this.isLoading) {
-                  LoadingProgress().width(18).height(18).color('#FB7299')
+                  LoadingProgress().width(18).height(18).color(this.accentColor)
                   Text('加载更多...').fontSize(12).fontColor('#777777').margin({ left: 6 })
                 } else if (!this.hasMore && this.dynamicCount > 0) {
                   Text('— 没有更多了 —').fontSize(12).fontColor('#555555')

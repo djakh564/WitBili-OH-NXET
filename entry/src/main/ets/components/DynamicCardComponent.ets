@@ -33,6 +33,8 @@ interface Seg {
 // ===== 组件 =====
 @Component
 export struct DynamicCardComponent {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   @Consume('pageStack') pageStack: NavPathStack;
   @Prop dynamic: Dynamic = new Dynamic();
   @Prop isExpand: boolean = false;
@@ -142,14 +144,14 @@ export struct DynamicCardComponent {
       }
       let size: SizeOptions = this.getUIContext().getMeasureUtils().measureTextSize({
         textContent: text,
-        fontSize: this.fs,
+        fontSize: (this.fs + this.fontOffset),
         constraintWidth: widthVp
       });
       let h: number = 0;
       if (typeof size.height === 'number') {
         h = size.height;
       }
-      let maxHPx: number = this.maxLines * this.lh * density;
+      let maxHPx: number = this.maxLines * (this.lh + this.fontOffset) * density;
       return h > maxHPx;
     } catch (e) {
       return text.length > this.maxLines * 26;
@@ -198,8 +200,8 @@ export struct DynamicCardComponent {
             ForEach(this.parseMessage(), (s: Seg) => {
               if (s.kind === SegKind.TEXT) {
                 Span(s.text)
-                  .fontSize(this.fs)
-                  .lineHeight(this.lh)
+                  .fontSize(this.fs + this.fontOffset)
+                  .lineHeight(this.lh + this.fontOffset)
               } else if (s.kind === SegKind.EMOJI) {
                 ImageSpan(s.emojiUrl!)
                   .width(s.emojiSize ?? 18)
@@ -208,9 +210,9 @@ export struct DynamicCardComponent {
                   .margin({ left: 1, right: 1 })
               } else if (s.kind === SegKind.MENTION) {
                 Span(s.text)
-                  .fontSize(this.fs)
-                  .fontColor('#FB7299')
-                  .lineHeight(this.lh)
+                  .fontSize(this.fs + this.fontOffset)
+                  .fontColor(this.accentColor)
+                  .lineHeight(this.lh + this.fontOffset)
                   .onClick(() => {
                     console.info('[DynamicCard] mention tap: mid=' + s.userId);
                     this.pageStack.pushPath({
@@ -221,8 +223,8 @@ export struct DynamicCardComponent {
               }
             })
           }
-          .fontSize(this.fs)
-          .lineHeight(this.lh)
+          .fontSize(this.fs + this.fontOffset)
+          .lineHeight(this.lh + this.fontOffset)
           .textAlign(TextAlign.Start)
           .width('100%')
           .padding({ left: 12, right: 12 })
@@ -233,7 +235,7 @@ export struct DynamicCardComponent {
           if (!this.isExpand && this.isContentOverflow()) {
             Text('点击展开')
               .fontSize(11)
-              .fontColor('#FB7299')
+              .fontColor(this.accentColor)
               .padding({ top: 4, bottom: 2 })
           }
         }
@@ -302,12 +304,12 @@ export struct DynamicCardComponent {
         Row() {
           SymbolGlyph($r("sys.symbol.hand_thumbsup_fill"))
             .fontSize(16)
-            .fontColor([this.isLiked ? '#FB7299' : '#888888'])
+            .fontColor([this.isLiked ? this.accentColor : '#888888'])
             .height(18)
           if (this.likeCount > 0) {
             Text(formatCount(this.likeCount))
               .fontSize(11)
-              .fontColor(this.isLiked ? '#FB7299' : '#888888')
+              .fontColor(this.isLiked ? this.accentColor : '#888888')
               .lineHeight(14)
               .margin({ left: 3 })
           }

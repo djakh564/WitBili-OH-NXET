@@ -1,3 +1,4 @@
+import { PageGate } from '../utils/PageGate';
 import { ArcSwiper } from '@kit.ArkUI';
 import { searchVideos, searchUsers, searchArticles } from '../api/SearchApi';
 import { VideoCardComponent } from '../components/VideoCardComponent';
@@ -10,13 +11,18 @@ import { BasicDataSource } from '../utils/BasicDataSource';
 
 @Component
 export struct SearchResultPage {
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   @State keyword: string = "";
   @State videoCount: number = 0;
   @State articleCount: number = 0;
   @State userCount: number = 0;
+  private videoGate: PageGate = new PageGate();
   private videoDS: BasicDataSource<VideoCard> = new BasicDataSource<VideoCard>();
+  private articleGate: PageGate = new PageGate();
   private articleDS: BasicDataSource<ArticleCard> = new BasicDataSource<ArticleCard>();
+  private userGate: PageGate = new PageGate();
   private userDS: BasicDataSource<UserCard> = new BasicDataSource<UserCard>();
   @State videoLoading: boolean = false;
   @State userLoading: boolean = false;
@@ -33,19 +39,24 @@ export struct SearchResultPage {
       return;
     }
     this.videoLoading = true;
-    let newResults: VideoCard[] = await searchVideos(this.keyword, this.currentVideoPage);
-    if (newResults.length > 0) {
-      this.videoDS.appendData(newResults);
-      this.videoDS.trimTo(50);
-      this.videoCount = this.videoDS.totalCount();
-      this.currentVideoPage++;
-      if (newResults.length < 20) {
+    try {
+      let newResults: VideoCard[] = await searchVideos(this.keyword, this.currentVideoPage);
+      if (newResults.length > 0) {
+        this.videoDS.appendData(newResults);
+        this.videoDS.trimTo(50);
+        this.videoCount = this.videoDS.totalCount();
+        this.currentVideoPage++;
+        if (newResults.length < 20) {
+          this.videoHasMore = false;
+        }
+      } else {
         this.videoHasMore = false;
       }
-    } else {
-      this.videoHasMore = false;
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: '加载失败，请重试' });
+    } finally {
+      this.videoLoading = false;
     }
-    this.videoLoading = false;
   }
 
   async loadArticleResults(): Promise<void> {
@@ -53,19 +64,24 @@ export struct SearchResultPage {
       return;
     }
     this.articleLoading = true;
-    let newResults: ArticleCard[] = await searchArticles(this.keyword, this.currentArticlePage);
-    if (newResults.length > 0) {
-      this.articleDS.appendData(newResults);
-      this.articleDS.trimTo(50);
-      this.articleCount = this.articleDS.totalCount();
-      this.currentArticlePage++;
-      if (newResults.length < 20) {
+    try {
+      let newResults: ArticleCard[] = await searchArticles(this.keyword, this.currentArticlePage);
+      if (newResults.length > 0) {
+        this.articleDS.appendData(newResults);
+        this.articleDS.trimTo(50);
+        this.articleCount = this.articleDS.totalCount();
+        this.currentArticlePage++;
+        if (newResults.length < 20) {
+          this.articleHasMore = false;
+        }
+      } else {
         this.articleHasMore = false;
       }
-    } else {
-      this.articleHasMore = false;
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: '加载失败，请重试' });
+    } finally {
+      this.articleLoading = false;
     }
-    this.articleLoading = false;
   }
 
   async loadUserResults(): Promise<void> {
@@ -73,19 +89,24 @@ export struct SearchResultPage {
       return;
     }
     this.userLoading = true;
-    let newResults: UserCard[] = await searchUsers(this.keyword, this.currentUserPage);
-    if (newResults.length > 0) {
-      this.userDS.appendData(newResults);
-      this.userDS.trimTo(50);
-      this.userCount = this.userDS.totalCount();
-      this.currentUserPage++;
-      if (newResults.length < 20) {
+    try {
+      let newResults: UserCard[] = await searchUsers(this.keyword, this.currentUserPage);
+      if (newResults.length > 0) {
+        this.userDS.appendData(newResults);
+        this.userDS.trimTo(50);
+        this.userCount = this.userDS.totalCount();
+        this.currentUserPage++;
+        if (newResults.length < 20) {
+          this.userHasMore = false;
+        }
+      } else {
         this.userHasMore = false;
       }
-    } else {
-      this.userHasMore = false;
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: '加载失败，请重试' });
+    } finally {
+      this.userLoading = false;
     }
-    this.userLoading = false;
   }
 
   build() {
@@ -107,7 +128,7 @@ export struct SearchResultPage {
             ListItem() {
               Row() {
                 if (this.videoLoading) {
-                  LoadingProgress().width(18).height(18).color('#FB7299')
+                  LoadingProgress().width(18).height(18).color(this.accentColor)
                   Text('加载中...').fontSize(13).fontColor('#777777').margin({ left: 6 })
                 } else if (!this.videoHasMore) {
                   Text('— 没有更多了 —').fontSize(13).fontColor('#555555')
@@ -119,8 +140,10 @@ export struct SearchResultPage {
           }
           .width('100%')
           .height('100%')
+          .maintainVisibleContentPosition(true)
+          .onScrollStart(() => { this.videoGate.start(this.videoLoading); })
           .onReachEnd(() => {
-            this.loadVideoResults();
+            if (this.videoGate.take()) { this.loadVideoResults(); }
           })
           .focusable(true)
           .focusOnTouch(true)
@@ -144,7 +167,7 @@ export struct SearchResultPage {
             ListItem() {
               Row() {
                 if (this.articleLoading) {
-                  LoadingProgress().width(18).height(18).color('#FB7299')
+                  LoadingProgress().width(18).height(18).color(this.accentColor)
                   Text('加载中...').fontSize(13).fontColor('#777777').margin({ left: 6 })
                 } else if (!this.articleHasMore) {
                   Text('— 没有更多了 —').fontSize(13).fontColor('#555555')
@@ -156,8 +179,10 @@ export struct SearchResultPage {
           }
           .width('100%')
           .height('100%')
+          .maintainVisibleContentPosition(true)
+          .onScrollStart(() => { this.articleGate.start(this.articleLoading); })
           .onReachEnd(() => {
-            this.loadArticleResults();
+            if (this.articleGate.take()) { this.loadArticleResults(); }
           })
           .focusable(true)
           .focusOnTouch(true)
@@ -181,7 +206,7 @@ export struct SearchResultPage {
             ListItem() {
               Row() {
                 if (this.userLoading) {
-                  LoadingProgress().width(18).height(18).color('#FB7299')
+                  LoadingProgress().width(18).height(18).color(this.accentColor)
                   Text('加载更多...').fontSize(13).fontColor('#777777').margin({ left: 6 })
                 } else if (!this.userHasMore) {
                   Text('— 没有更多了 —').fontSize(13).fontColor('#555555')
@@ -193,8 +218,10 @@ export struct SearchResultPage {
           }
           .width('100%')
           .height('100%')
+          .maintainVisibleContentPosition(true)
+          .onScrollStart(() => { this.userGate.start(this.userLoading); })
           .onReachEnd(() => {
-            this.loadUserResults();
+            if (this.userGate.take()) { this.loadUserResults(); }
           })
           .focusable(true)
           .focusOnTouch(true)
@@ -203,11 +230,16 @@ export struct SearchResultPage {
         }
       }
       .indicator(false)
+      .onChange((index: number) => {
+        if (index === 0 && this.currentVideoPage === 1) { this.loadVideoResults(); }
+        if (index === 1 && this.currentArticlePage === 1) { this.loadArticleResults(); }
+        if (index === 2 && this.currentUserPage === 1) { this.loadUserResults(); }
+      })
       .height('100%')
       .width('100%')
 
       Row() {
-        Text('<').fontSize(18).fontColor('#FB7299').width(24).textAlign(TextAlign.Center)
+        Text('<').fontSize(18).fontColor(this.accentColor).width(24).textAlign(TextAlign.Center)
         Text('返回').fontSize(15).fontColor('#EEEEEE').margin({ left: 4 })
       }
       .width('30%')
@@ -223,14 +255,14 @@ export struct SearchResultPage {
     }
     .height('100%')
     .width('100%')
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .hideBackButton(true)
     .hideTitleBar(true)
     .onReady((context: NavDestinationContext) => {
       this.keyword = context.pathInfo.param as string;
       this.loadVideoResults();
-      this.loadArticleResults();
-      this.loadUserResults();
+
     })
   }
 }

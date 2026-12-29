@@ -25,6 +25,9 @@ import { BasicDataSource } from '../utils/BasicDataSource';
 
 @Component
 export struct UserDetailPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ==== 资源状态 ====
   @State pageParam: UserCard = new UserCard();
@@ -327,7 +330,7 @@ export struct UserDetailPage {
               if (this.isSheetLoading) {
                 Row() {
                   LoadingProgress()
-                    .width(18).height(18).color('#FB7299')
+                    .width(18).height(18).color(this.accentColor)
                   Text('  加载中...')
                     .fontSize(12).fontColor('#999999')
                     .margin({ left: 6 })
@@ -435,12 +438,12 @@ export struct UserDetailPage {
               ListItem() {
                 Button() {
                   Text(this.userDetail.is_followed ? '已关注' : '关注')
-                    .fontSize(14)
+                    .fontSize(14 + this.fontOffset)
                     .fontColor('#FFFFFF')
                 }
                 .width('100%')
                 .height(38)
-                .backgroundColor(this.userDetail.is_followed ? '#555555' : '#FB7299')
+                .backgroundColor(this.userDetail.is_followed ? '#555555' : this.accentColor)
                 .borderRadius(20)
                 .margin({ top: 12 })
                 .alignSelf(ItemAlign.Center)
@@ -458,7 +461,7 @@ export struct UserDetailPage {
                   .fontColor('#FFFFFF')
                   .fontWeight(FontWeight.Bold)
                 Text('  关注')
-                  .fontSize(14)
+                  .fontSize(14 + this.fontOffset)
                   .fontColor('#999999')
                   .margin({ left: 4 })
               }
@@ -486,7 +489,7 @@ export struct UserDetailPage {
                   .fontColor('#FFFFFF')
                   .fontWeight(FontWeight.Bold)
                 Text('  粉丝')
-                  .fontSize(14)
+                  .fontSize(14 + this.fontOffset)
                   .fontColor('#999999')
                   .margin({ left: 4 })
               }
@@ -514,7 +517,7 @@ export struct UserDetailPage {
                   .fontColor('#FFFFFF')
                   .fontWeight(FontWeight.Bold)
                 Text('  收藏')
-                  .fontSize(14)
+                  .fontSize(14 + this.fontOffset)
                   .fontColor('#999999')
                   .margin({ left: 4 })
               }
@@ -624,7 +627,7 @@ export struct UserDetailPage {
                     LoadingProgress()
                       .width(18)
                       .height(18)
-                      .color('#FB7299')
+                      .color(this.accentColor)
                     Text(' 加载中...')
                       .fontSize(12)
                       .fontColor('#999999')
@@ -640,7 +643,7 @@ export struct UserDetailPage {
                     .alignSelf(ItemAlign.Center)
                 } else if (this.videoCount === 0 && this.dataLoaded) {
                   Text('暂无视频投稿')
-                    .fontSize(14)
+                    .fontSize(14 + this.fontOffset)
                     .fontColor('#666666')
                     .padding(30)
                     .alignSelf(ItemAlign.Center)
@@ -688,7 +691,7 @@ export struct UserDetailPage {
                     LoadingProgress()
                       .width(18)
                       .height(18)
-                      .color('#FB7299')
+                      .color(this.accentColor)
                     Text(' 加载中...')
                       .fontSize(12)
                       .fontColor('#999999')
@@ -704,7 +707,7 @@ export struct UserDetailPage {
                     .alignSelf(ItemAlign.Center)
                 } else if (this.articleCount === 0 && this.dataLoaded) {
                   Text('暂无专栏投稿')
-                    .fontSize(14)
+                    .fontSize(14 + this.fontOffset)
                     .fontColor('#666666')
                     .padding(30)
                     .alignSelf(ItemAlign.Center)
@@ -738,8 +741,8 @@ export struct UserDetailPage {
       Row() {
         if (this.isMyself) {
           Row() {
-            Circle().width(8).height(8).fill('#FB7299')
-            Text('个人').fontSize(16).fontColor('#EEEEEE')
+            Circle().width(8).height(8).fill(this.accentColor)
+            Text('个人').fontSize(16 + this.fontOffset).fontColor('#EEEEEE')
               .fontWeight(FontWeight.Medium).margin({ left: 4 })
           }
           .onClick(() => {
@@ -750,7 +753,7 @@ export struct UserDetailPage {
         } else {
           Text('<')
             .fontSize(18)
-            .fontColor('#FB7299')
+            .fontColor(this.accentColor)
             .width(24)
             .textAlign(TextAlign.Center)
             .onClick(() => {
@@ -777,7 +780,8 @@ export struct UserDetailPage {
         blurStyle: BlurStyle.BACKGROUND_THIN})
     .height('100%')
     .width('100%')
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .hideBackButton(true)
     .hideTitleBar(true)
     .onReady((context: NavDestinationContext) => {

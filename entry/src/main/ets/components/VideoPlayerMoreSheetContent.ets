@@ -97,7 +97,7 @@ export struct VideoPlayerMoreSheetContent {
               if (mode === SliderChangeMode.Moving) {
                 this.currentProgress = value;
                 this.onSeekStart();
-              } else {
+              } else if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
                 this.onSeek(value);
               }
             })

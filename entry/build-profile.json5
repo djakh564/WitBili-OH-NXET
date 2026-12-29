@@ -5,16 +5,17 @@
       "copyCodeResource": {
         "enable": false
       }
-    },
-    "nativeLib": {
-      "filter": {
-        "excludes": ["**/x86_64/*.so"]
-      }
     }
   },
   "buildOptionSet": [
     {
       "name": "release",
+      // Debug 保留桌面手表模拟器所需的 x86_64 播放器库。
+      "nativeLib": {
+        "filter": {
+          "excludes": ["**/x86_64/*.so"]
+        }
+      },
       "arkOptions": {
         "obfuscation": {
           "ruleOptions": {

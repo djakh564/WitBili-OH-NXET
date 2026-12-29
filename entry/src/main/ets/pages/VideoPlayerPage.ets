@@ -1,3 +1,4 @@
+import { playbackScreen } from '../utils/PlaybackScreen';
 /**
  * 视频播放页面
  *
@@ -20,7 +21,10 @@ import {
 import { common } from '@kit.AbilityKit';
 import { VideoCard } from '../model/ContentCard';
 import { getDashPlayUrl, DashPlayUrlResult } from '../api/VideoStreamApi';
-import { reportWatchProgress } from '../api/HistoryApi';
+import { av2bv } from '../api/CommonApi';
+import { WatchProgress } from '../utils/WatchProgress';
+import { commentIndex, resumePosition, retryQuality } from '../utils/PlaybackPolicy';
+import { isWatchQn } from '../utils/QualityPolicy';
 import { DashAudioRenderer, AudioRenderState } from '../utils/DashAudioRenderer';
 import { BarrageView, BarrageController, BarrageItem, BarrageOption } from '@esky/barrage';
 import { getDanmakuItems, DanmakuData, createBarrageItem } from '../api/DanmakuApi';
@@ -29,11 +33,12 @@ import batteryInfo from '@ohos.batteryInfo';
 import vibrator from '@ohos.vibrator';
 import { audio as harmoniousAudio } from '@kit.AudioKit';
 import { LengthMetrics, window } from '@kit.ArkUI';
-import { applyDefaultPlayerOptions, setupPlayerHeaders } from '../utils/VideoPlayerUtils';
+import { applyDefaultPlayerOptions, setupPlayerHeaders, formatTime } from '../utils/VideoPlayerUtils';
 import { VideoPlayerMoreSheetContent } from '../components/VideoPlayerMoreSheetContent';
 
 @Component
 export struct VideoPlayerPage {
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 导航参数 =====
   @State videoCard: VideoCard | null = null;
@@ -65,12 +70,28 @@ export struct VideoPlayerPage {
   @State showMoreSheet: boolean = false;
   @State currentSpeed: number = 1.0;
   @State currentProgress: number = 0;
-  @State isSeeking: boolean = false;
+  private isSeeking: boolean = false;
   @State isSeekLoading: boolean = false;
   @State isBuffering: boolean = false;
   @State isReconnecting: boolean = false;
   @State retryCount: number = 0;
-  @State hasPlaybackStarted: boolean = false;
+  private restarting: boolean = false;
+  private prepared: boolean = false;
+  private disposed: boolean = false;
+  private generation: number = 0;
+  private nativeActive: boolean = false;
+  private retryTimer: number = -1;
+  private prepareTimer: number = -1;
+  private progressTimer: number = -1;
+  private stableSince: number = 0;
+  private backupUrl: string = '';
+  private watch: WatchProgress | undefined = undefined;
+  private initialPosition: Promise<number> | undefined = undefined;
+  private finished: boolean = false;
+  private continuePlaying: boolean = true;
+  private loadingComments: boolean = false;
+  private commentsLoaded: boolean = false;
+  private canvasReady: boolean = false;
   private savedPositionOnError: number = 0;
   private readonly MAX_RETRY: number = 3;
   @State totalDuration: number = 0;
@@ -85,6 +106,7 @@ export struct VideoPlayerPage {
   @State private videoWidth: number = 16;
   @State private videoHeight: number = 9;
   private audioRenderer: DashAudioRenderer | null = null;
+  private audioWaiting: boolean = false;
   private audioInitStarted: boolean = false;
   private syncTimerId: number | undefined = undefined;
   private lastAudioSeekMs: number = 0;
@@ -109,10 +131,14 @@ export struct VideoPlayerPage {
   private lastCheckedPosition: number = 0;
   // ===== 历史记录上报 =====
   private controlsTimerId: number | undefined = undefined;
-  private moreProgressTimerId: number | undefined = undefined;
+  private seekTimeout: number = -1;
+  private noticeTimeout: number = -1;
+  private audioResumeTimeout: number = -1;
 
 
   pause(): void {
+    this.saveProgress();
+    this.stopPlaybackTimers();
     try {
       this.mIjkMediaPlayer.pause();
     } catch (_e) { /* ignore */
@@ -121,33 +147,56 @@ export struct VideoPlayerPage {
       this.audioRenderer.pause();
     }
     this.isPlaying = false;
-    this.barrageController.pause()
+    if (this.canvasReady) { this.barrageController.pause(); }
   }
 
   resume(seekMs?: number): void {
+    if (!this.prepared || this.disposed) { return; }
+    this.finished = false;
     try {
       if (seekMs !== undefined) {
         this.mIjkMediaPlayer.seekTo(String(Math.round(seekMs)));
       }
       this.mIjkMediaPlayer.start();
-    } catch (_e) { /* ignore */
+    } catch (_) {
+      this.scheduleRetry('启动播放失败');
+      return;
     }
     if (this.isDashStream && this.audioRenderer && !this.isBuffering) {
       if (seekMs !== undefined) {
         this.audioRenderer.seekTo(seekMs);
       }
+      this.audioWaiting = false;
       this.audioRenderer.play();
     }
     this.isPlaying = true;
-    if (seekMs !== undefined) {
-      this.danmakuIndex = 0;
+    playbackScreen.setPlaying(true);
+    if (this.isDashStream && this.audioRenderer) { this.startSyncTimer(); }
+    this.stableSince = Date.now();
+    this.startDanmakuTimer();
+    if (this.progressTimer < 0) {
+      this.progressTimer = setInterval(() => {
+        if (!this.isBuffering && this.isPlaying) {
+          this.saveProgress();
+          if (Date.now() - this.stableSince >= 30000) { this.retryCount = 0; }
+        }
+      }, 10000);
     }
-    if (this.danmakuEnabled) {
-      this.barrageController.start();
+  }
+
+  private saveProgress(): void {
+    if (this.prepared && !this.finished && !this.isSeekLoading) {
+      this.watch?.save(this.getVideoPosition());
     }
-    if (this.danmakuTimer === undefined) {
-      this.startDanmakuTimer();
-    }
+  }
+
+  private stopPlaybackTimers(): void {
+    playbackScreen.setPlaying(false);
+    this.stopSyncTimer();
+    clearTimeout(this.audioResumeTimeout);
+    if (this.progressTimer >= 0) { clearInterval(this.progressTimer); }
+    this.progressTimer = -1;
+    this.stopDanmakuTimer();
   }
 
   togglePlayPause(): void {
@@ -161,7 +210,8 @@ export struct VideoPlayerPage {
   seekTo(positionMs: number): void {
     let pos: number = Math.round(Math.max(0, positionMs));
     this.isSeekLoading = true;
-    setTimeout(() => {
+    clearTimeout(this.seekTimeout);
+    this.seekTimeout = setTimeout(() => {
       this.isSeekLoading = false;
     }, 3000);
     try {
@@ -172,8 +222,10 @@ export struct VideoPlayerPage {
     if (this.isDashStream && this.audioRenderer) {
       this.audioRenderer.seekTo(pos);
     }
-    this.danmakuIndex = 0;
+    this.finished = false;
+    this.danmakuIndex = commentIndex(this.danmakuDataList, pos / 1000);
     this.lastCheckedPosition = pos / 1000;
+    if (this.canvasReady) { this.barrageController.clearInScreen(); }
   }
 
   setSpeed(speed: number): void {
@@ -193,12 +245,16 @@ export struct VideoPlayerPage {
   // ===================================================================
 
   aboutToDisappear(): void {
+    this.saveProgress();
+    this.disposed = true;
+    this.generation++;
+    clearTimeout(this.retryTimer);
+    this.stopPlaybackTimers();
     this.releasePlayer();
     this.releaseAudio();
-    this.stopDanmakuTimer();
-    this.stopSyncTimer();
     this.clearControlsTimer();
-    this.clearMoreProgressTimer();
+    clearTimeout(this.seekTimeout);
+    clearTimeout(this.noticeTimeout);
   }
 
   build() {
@@ -209,7 +265,17 @@ export struct VideoPlayerPage {
           if (this.isLoading) {
             LoadingProgress().width(40).height(40).align(Alignment.Center)
           } else if (this.errorMsg) {
-            Text(this.errorMsg).fontSize(16).fontColor(Color.Red).textAlign(TextAlign.Center)
+            Column({ space: 10 }) {
+              Text(this.errorMsg).fontSize(14).fontColor(Color.White).textAlign(TextAlign.Center)
+              if (this.videoCard && this.cid > 0) {
+                Button('重新播放').onClick(() => {
+                  this.retryCount = 0;
+                  this.errorMsg = '';
+                  this.isLoading = true;
+                  this.fetchPlayUrl();
+                })
+              }
+            }.width('75%')
           } else {
             XComponent({
               id: this.XCOMPONENT_ID,
@@ -222,6 +288,8 @@ export struct VideoPlayerPage {
                 this.startPlay();
               })
               .onDestroy(() => {
+                this.saveProgress();
+                this.mContext = undefined;
                 this.releasePlayer();
               })
               .width(this.baseWidth * this.curScale)
@@ -277,13 +345,14 @@ export struct VideoPlayerPage {
               BarrageView({
                 barrageController: this.barrageController,
                 option: {
-                  maxLine: 6,
+                  maxLine: 3,
                   speed: 1.5,
                   textAlpha: 0.7,
                   isShowFPS: false
                 } as BarrageOption,
                 onCanvasReady: () => {
-                  this.barrageController.start();
+                  this.canvasReady = true;
+                  this.startDanmakuTimer();
                 },
                 onTouchBarrage: (item: BarrageItem) => {
                   console.info('[VideoPlayerPage] 点击弹幕: ' + item.text);
@@ -363,8 +432,8 @@ export struct VideoPlayerPage {
         backgroundColor: 'rgba(28,28,30,0.45)',
         blurStyle: BlurStyle.BACKGROUND_THIN,
         onDisappear: () => {
-          this.clearMoreProgressTimer();
-          if (this.wasPlayingBeforeSheet) {
+          this.isSeeking = false;
+          if (this.wasPlayingBeforeSheet && this.prepared && !this.isPlaying) {
             this.resume();
           }
         }
@@ -381,6 +450,8 @@ export struct VideoPlayerPage {
         }
       }
       if (this.videoCard && this.cid > 0) {
+        this.watch = new WatchProgress(this.videoCard.aid, this.cid);
+        this.initialPosition = this.watch.restore();
         this.fetchPlayUrl();
       } else {
         this.errorMsg = '参数错误';
@@ -430,18 +501,19 @@ export struct VideoPlayerPage {
   toggleDanmaku(): void {
     this.danmakuEnabled = !this.danmakuEnabled;
     if (this.danmakuEnabled) {
-      this.danmakuIndex = 0;
-      this.lastCheckedPosition = this.getVideoPosition() / 1000;
-      if (this.isPlaying) {
-        this.startDanmakuTimer();
-      }
+      this.loadDanmaku();
     } else {
       this.stopDanmakuTimer();
+      if (this.canvasReady) {
+        this.barrageController.pause();
+        this.barrageController.clearInScreen();
+      }
+      this.canvasReady = false;
     }
   }
 
   showControlsWithTimer(): void {
-    this.doReportProgress()
+    if (!this.prepared) { return; }
     this.showControls = true;
     this.clearControlsTimer();
     this.controlsTimerId = setTimeout(() => {
@@ -471,23 +543,8 @@ export struct VideoPlayerPage {
     this.currentProgress = this.getCurrentPosition();
     this.totalDuration = this.getDuration();
     this.showMoreSheet = true;
-    this.clearMoreProgressTimer();
-    this.moreProgressTimerId = setInterval(() => {
-      if (!this.isSeeking) {
-        this.currentProgress = this.getCurrentPosition();
-      }
-    }, 500);
     this.initMoreSheetState();
   }
-
-  clearMoreProgressTimer(): void {
-    if (this.moreProgressTimerId !== undefined) {
-      clearInterval(this.moreProgressTimerId);
-      this.moreProgressTimerId = undefined;
-    }
-  }
-
-  // ===== 历史记录上报 =====
 
   onSingleTap(): void {
     if (this.showControls) {
@@ -549,17 +606,17 @@ export struct VideoPlayerPage {
             SymbolGlyph($r("sys.symbol.sort"))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor([this.danmakuEnabled ? '#FF69B4' : Color.White])
+              .fontColor([this.danmakuEnabled ? this.accentColor : Color.White])
             Text(this.danmakuEnabled ? '弹幕开' : '弹幕关')
               .fontSize(7)
-              .fontColor(this.danmakuEnabled ? '#FF69B4' : Color.White)
+              .fontColor(this.danmakuEnabled ? this.accentColor : Color.White)
               .margin({ top: 8 })
           }
         }
         .width(56)
         .height(56)
         .backgroundColor(
-          this.danmakuEnabled ? 'rgba(255,105,180,0.30)' : 'rgba(0,0,0,0.45)'
+          this.danmakuEnabled ? '#4D' + this.accentColor.slice(1) : 'rgba(0,0,0,0.45)'
         )
         .borderRadius(28)
         .onClick(() => {
@@ -617,7 +674,7 @@ export struct VideoPlayerPage {
       },
       onSeek: (value: number): void => {
         this.isSeeking = false;
-        this.isSeekLoading = true;
+        this.currentProgress = value;
         this.seekTo(value);
       },
       onSpeedChange: (speed: number): void => {
@@ -656,84 +713,97 @@ export struct VideoPlayerPage {
   }
 
   private async fetchPlayUrl(): Promise<void> {
+    const token = ++this.generation;
     try {
-      let result: DashPlayUrlResult = await getDashPlayUrl(this.videoCard!.bvid, this.cid, this.qn);
-      if (!result.videoUrl) {
-        throw new Error('videoUrl 为空');
+      const card = this.videoCard!;
+      const result: DashPlayUrlResult = await getDashPlayUrl(card.bvid || av2bv(card.aid), this.cid, this.qn);
+      const initial = this.initialPosition ? await this.initialPosition : 0;
+      if (this.disposed || token !== this.generation) { return; }
+      if (this.initialPosition) {
+        this.savedPositionOnError = initial;
+        this.initialPosition = undefined;
       }
       this.videoUrl = result.videoUrl;
+      this.backupUrl = result.backupVideoUrl;
       this.audioUrl = result.audioUrl;
       this.isDashStream = result.isDash;
-
-      let qualities: VideoQuality[] = [];
-      for (let i = 0; i < result.acceptDescription.length; i++) {
-        qualities.push({
-          name: result.acceptDescription[i],
-          qn: result.acceptQuality[i] || 0
-        });
+      this.qn = result.actualQn;
+      const qualities: VideoQuality[] = [];
+      this.currentQnName = '';
+      for (let i = 0; i < result.acceptQuality.length; i++) {
+        const id = result.acceptQuality[i];
+        if (!isWatchQn(id)) { continue; }
+        const label = result.acceptDescription[i] || String(id);
+        qualities.push({ name: label, qn: id });
+        if (id === this.qn) { this.currentQnName = label; }
       }
       this.availableQualities = qualities;
-      this.currentQnName = '';
-      for (let i = 0; i < qualities.length; i++) {
-        if (qualities[i].qn === this.qn) {
-          this.currentQnName = qualities[i].name;
-          break;
-        }
-      }
-
-      if (this.isDashStream && this.audioUrl) {
-        this.startAudioRendering();
-      }
-      this.loadDanmaku();
       this.isLoading = false;
-    } catch (e) {
-      this.errorMsg = '获取播放地址失败: ' + (e instanceof Error ? e.message : String(e));
-      this.isLoading = false;
+      // First load creates the surface. Retries reuse it without racing onDestroy.
+      if (this.mContext) { this.startPlay(); }
+    } catch (_) {
+      if (token === this.generation) { this.scheduleRetry('获取播放地址失败'); }
     }
   }
 
-  private async switchQuality(newQn: number): Promise<void> {
-    if (newQn === this.qn) {
+  private switchQuality(newQn: number): void {
+    if (!this.prepared || newQn === this.qn || !isWatchQn(newQn)) { return; }
+    this.continuePlaying = this.wasPlayingBeforeSheet || this.isPlaying;
+    this.savedPositionOnError = Math.max(0, this.getVideoPosition());
+    this.retryCount = 0;
+    this.qn = newQn;
+    this.showMoreSheet = false;
+    this.isReconnecting = true;
+    this.stopStream();
+    this.fetchPlayUrl();
+  }
+
+  private stopStream(): void {
+    this.generation++;
+    this.hideControls();
+    this.isPlaying = false;
+    this.isBuffering = false;
+    clearTimeout(this.seekTimeout);
+    this.isSeekLoading = false;
+    this.stopPlaybackTimers();
+    if (this.canvasReady) {
+      this.barrageController.pause();
+      this.barrageController.clearInScreen();
+    }
+    this.releaseAudio();
+    this.releasePlayer();
+  }
+
+  private scheduleRetry(reason: string): void {
+    if (this.disposed || this.retryTimer >= 0) { return; }
+    if (this.prepared) {
+      const pos = this.getVideoPosition();
+      if (pos > 0) { this.savedPositionOnError = pos; }
+      this.continuePlaying = this.isPlaying || (this.showMoreSheet && this.wasPlayingBeforeSheet);
+    }
+    this.stopStream();
+    if (this.retryCount >= this.MAX_RETRY) {
+      this.canvasReady = false;
+      this.barrageReady = false;
+      this.errorMsg = reason;
+      this.isReconnecting = false;
+      this.isLoading = false;
       return;
     }
-    let posMs: number = this.getCurrentPosition();
-    this.qn = newQn;
-    for (let i = 0; i < this.availableQualities.length; i++) {
-      if (this.availableQualities[i].qn === newQn) {
-        this.currentQnName = this.availableQualities[i].name;
-        break;
-      }
-    }
-    this.resetPlayer();
-    this.releaseAudio();
-    this.stopDanmakuTimer();
-    this.stopSyncTimer();
-    this.isLoading = true;
-    this.errorMsg = '';
-    try {
-      let result: DashPlayUrlResult = await getDashPlayUrl(this.videoCard!.bvid, this.cid, this.qn);
-      if (!result.videoUrl) {
-        throw new Error('videoUrl 为空');
-      }
-      this.videoUrl = result.videoUrl;
-      this.audioUrl = result.audioUrl;
-      this.isDashStream = result.isDash;
-      this.isLoading = false;
-      if (this.isDashStream && this.audioUrl) {
-        this.startAudioRendering();
-      }
-      if (this.mContext) {
+    this.retryCount++;
+    this.isReconnecting = true;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = -1;
+      if (this.disposed) { return; }
+      if (this.retryCount === 1 && this.backupUrl && this.mContext) {
+        this.videoUrl = this.backupUrl;
+        this.backupUrl = '';
         this.startPlay();
+        return;
       }
-      if (posMs > 0) {
-        setTimeout(() => {
-          this.seekTo(posMs);
-        }, 1500);
-      }
-    } catch (e) {
-      this.errorMsg = '切换清晰度失败: ' + (e instanceof Error ? e.message : String(e));
-      this.isLoading = false;
-    }
+      this.qn = retryQuality(this.qn, this.availableQualities.map((q: VideoQuality) => q.qn));
+      this.fetchPlayUrl();
+    }, this.retryCount * 800);
   }
 
   private async startAudioRendering(): Promise<void> {
@@ -741,6 +811,7 @@ export struct VideoPlayerPage {
       return;
     }
     this.audioInitStarted = true;
+    const token = this.generation;
 
     try {
       let uiContext = AppStorage.get<common.UIAbilityContext>('UiAbilityContext');
@@ -751,23 +822,33 @@ export struct VideoPlayerPage {
 
       this.audioRenderer = new DashAudioRenderer();
       this.audioRenderer.onStateChange((state: AudioRenderState) => {
-        if (state === AudioRenderState.PLAYING) {
+        if (token === this.generation && !this.disposed && state === AudioRenderState.PLAYING) {
           this.setStateText('音频已同步');
         }
       });
 
       this.setStateText('音频加载中...');
-      await this.audioRenderer.init(this.audioUrl);
+      const renderer = this.audioRenderer;
+      await renderer.init(this.audioUrl);
+      if (token !== this.generation || this.disposed) {
+        renderer.release();
+        return;
+      }
 
       let videoPosMs: number = this.getVideoPosition();
       if (videoPosMs > 500) {
         this.audioRenderer.seekTo(videoPosMs);
       }
-      this.audioRenderer.play();
-
-      this.startSyncTimer();
+      renderer.setSpeed(this.currentSpeed);
+      if (this.isPlaying && !this.isBuffering) {
+        renderer.play();
+      } else {
+        this.audioWaiting = true;
+      }
+      if (this.isPlaying) { this.startSyncTimer(); }
       this.setStateText('音频就绪');
     } catch (e) {
+      if (token !== this.generation || this.disposed) { return; }
       console.error('[VideoPlayerPage] 音频初始化失败: ' + String(e));
       this.setStateText('音频不可用');
     }
@@ -775,7 +856,8 @@ export struct VideoPlayerPage {
 
   private setStateText(content: string): void {
     this.stateText = content;
-    setTimeout(() => {
+    clearTimeout(this.noticeTimeout);
+    this.noticeTimeout = setTimeout(() => {
       this.stateText = '';
     }, 3000);
   }
@@ -802,7 +884,15 @@ export struct VideoPlayerPage {
 
   private handleBufferingStart(): void {
     this.isBuffering = true;
-    this.barrageController.pause();
+    if (this.prepared) {
+      clearTimeout(this.prepareTimer);
+      const token = this.generation;
+      this.prepareTimer = setTimeout(() => {
+        if (this.isBuffering && this.isPlaying && token === this.generation) { this.scheduleRetry('缓冲超时'); }
+      }, 15000);
+    }
+    this.stopDanmakuTimer();
+    if (this.canvasReady) { this.barrageController.pause(); }
     if (this.isDashStream && this.audioRenderer) {
       let audioState: AudioRenderState = this.audioRenderer.getState();
       if (audioState === AudioRenderState.PLAYING) {
@@ -812,17 +902,19 @@ export struct VideoPlayerPage {
   }
 
   private handleBufferingEnd(): void {
+    if (this.prepared) { clearTimeout(this.prepareTimer); }
     this.isBuffering = false;
-    if (this.danmakuEnabled && this.isPlaying) {
-      this.barrageController.start();
-    }
+    this.stableSince = Date.now();
+    this.startDanmakuTimer();
     if (this.isDashStream && this.audioRenderer && this.isPlaying) {
       let audioState: AudioRenderState = this.audioRenderer.getState();
-      if (audioState === AudioRenderState.PAUSED) {
+      if (this.audioWaiting || audioState === AudioRenderState.PAUSED) {
+        this.audioWaiting = false;
         let videoPosMs: number = this.getVideoPosition();
         if (videoPosMs > 0) {
           this.audioRenderer.seekTo(videoPosMs);
-          setTimeout(() => {
+          clearTimeout(this.audioResumeTimeout);
+          this.audioResumeTimeout = setTimeout(() => {
             if (this.isPlaying && !this.isBuffering && this.audioRenderer) {
               this.audioRenderer.play();
             }
@@ -869,54 +961,32 @@ export struct VideoPlayerPage {
     this.lastAudioSeekMs = Date.now();
   }
 
-  /** 执行单次进度上报（非异步，HTTP 请求做 fire-and-forget） */
-  private doReportProgress(): void {
-    if (!this.isPlaying) {
-      return;
-    }
-    let vCard = this.videoCard;
-    let cid: number = this.cid;
-    if (!vCard || vCard.aid <= 0 || cid <= 0) {
-      return;
-    }
-    let progressMs: number = this.getVideoPosition();
-    let progressSec: number = Math.floor(progressMs / 1000);
-
-    // fire-and-forget: 用 .then 避免 async/await 在组件销毁后访问 this 导致 SIGSEGV
-    reportWatchProgress(vCard.aid, cid, progressSec).then((result) => {
-      if (this.isPlaying) {
-        if (result.success) {
-          this.setStateText('已上传历史记录');
-        } else if (result.code !== -101) {
-          this.setStateText('历史记录上报失败: ' + result.message);
-        }
-      }
-    });
-  }
-
   private async loadDanmaku(): Promise<void> {
+    if (this.loadingComments || this.commentsLoaded) { return; }
+    this.loadingComments = true;
     try {
-      let all: Array<DanmakuData> = await getDanmakuItems(this.cid);
-      if (all.length > 1000) {
-        let step: number = all.length / 1000;
-        let sampled: Array<DanmakuData> = [];
-        for (let i: number = 0; i < all.length; i += step) {
-          sampled.push(all[Math.floor(i)]);
-        }
-        this.danmakuDataList = sampled;
-      } else {
-        this.danmakuDataList = all;
+      const all = await getDanmakuItems(this.cid);
+      if (this.disposed) { return; }
+      const step = Math.max(1, all.length / 1000);
+      for (let i = 0; i < all.length; i += step) {
+        const item = all[Math.floor(i)];
+        if (Number.isFinite(item.time)) { this.danmakuDataList.push(item); }
       }
-      this.danmakuIndex = 0;
-    } catch (_e) {
-      this.danmakuDataList = [];
+      this.commentsLoaded = true;
+      this.startDanmakuTimer();
+    } catch (_) {
+      if (!this.disposed) { this.setStateText('弹幕加载失败，请重新开启'); }
+    } finally {
+      this.loadingComments = false;
     }
   }
 
   private startDanmakuTimer(): void {
-    this.stopDanmakuTimer();
-    this.danmakuIndex = 0;
-    this.lastCheckedPosition = 0;
+    if (!this.canvasReady || !this.danmakuEnabled || !this.isPlaying || this.isBuffering ||
+      this.disposed || this.danmakuTimer !== undefined || this.danmakuDataList.length === 0) { return; }
+    this.barrageController.start();
+    this.lastCheckedPosition = Math.max(0, this.getVideoPosition() / 1000);
+    this.danmakuIndex = commentIndex(this.danmakuDataList, this.lastCheckedPosition);
     this.danmakuTimer = setInterval(() => this.syncDanmaku(), 500);
   }
 
@@ -928,104 +998,82 @@ export struct VideoPlayerPage {
   }
 
   private syncDanmaku(): void {
-    if (this.danmakuDataList.length === 0 || this.danmakuIndex >= this.danmakuDataList.length) {
-      return;
+    if (!this.isPlaying || this.isBuffering || this.isSeekLoading || !this.canvasReady) { return; }
+    const now = this.getVideoPosition() / 1000;
+    if (now < 0 || now === this.lastCheckedPosition) { return; }
+    const items = this.danmakuDataList;
+    if (now < this.lastCheckedPosition || (this.danmakuIndex < items.length && items[this.danmakuIndex].time < now - 0.6)) {
+      this.danmakuIndex = commentIndex(items, now - 0.6);
     }
-    try {
-      let posMs: number = this.getVideoPosition();
-      let curSec: number = posMs / 1000;
-      if (curSec < this.lastCheckedPosition) {
-        this.danmakuIndex = 0;
-      }
-      this.lastCheckedPosition = curSec;
-      let added: number = 0;
-      let maxPerSync: number = 3;
-      while (this.danmakuIndex < this.danmakuDataList.length && added < maxPerSync) {
-        let data = this.danmakuDataList[this.danmakuIndex];
-        if (data.time <= curSec + 0.5) {
-          this.barrageController.addBarrage(createBarrageItem(data));
-          this.danmakuIndex++;
-          added++;
-        } else {
-          break;
-        }
-      }
-    } catch (_e) { /* ignore */
+    this.lastCheckedPosition = now;
+    // One item per tick; drop a dense burst instead of replaying it later.
+    if (this.danmakuIndex < items.length && items[this.danmakuIndex].time <= now) {
+      this.barrageController.addBarrage(createBarrageItem(items[this.danmakuIndex]));
+      this.danmakuIndex = commentIndex(items, now + 0.001);
     }
   }
 
   private startPlay(): void {
+    if (this.disposed || this.nativeActive) { return; }
+    const token = ++this.generation;
     if (!this.videoUrl || !this.mContext) {
       this.errorMsg = '播放器初始化失败';
       return;
     }
 
     try {
-      this.mIjkMediaPlayer.setDebug(true);
+      this.mIjkMediaPlayer = IjkMediaPlayer.getInstance();
+      this.mIjkMediaPlayer.setDebug(false);
       this.mIjkMediaPlayer.setContext(this.mContext, this.XCOMPONENT_ID);
       this.mIjkMediaPlayer.native_setup();
+      this.nativeActive = true;
 
       applyDefaultPlayerOptions(this.mIjkMediaPlayer);
 
       this.mIjkMediaPlayer.setOnPreparedListener({
         onPrepared: () => {
+          if (token !== this.generation || this.disposed) { return; }
+          clearTimeout(this.prepareTimer);
+          this.prepared = true;
           this.isBuffering = false;
           this.isReconnecting = false;
-          this.hasPlaybackStarted = true;
-          this.retryCount = 0;
+          this.stableSince = Date.now();
           this.totalDuration = this.getDuration();
-          if (this.savedPositionOnError > 0) {
-            let pos: number = this.savedPositionOnError;
-            this.savedPositionOnError = 0;
-            this.resume(pos);
-            if (this.isDashStream && this.audioUrl) {
-              this.audioInitStarted = false;
-              this.startAudioRendering();
-            }
-          } else {
-            this.resume();
+          const pos = this.restarting ? this.savedPositionOnError :
+            resumePosition(this.savedPositionOnError, this.totalDuration);
+          if (!this.restarting && pos > 0) { this.setStateText('已续播至 ' + formatTime(pos)); }
+          this.restarting = true;
+          this.savedPositionOnError = 0;
+          if (this.continuePlaying && !this.showMoreSheet) {
+            this.resume(pos > 0 ? pos : undefined);
+          } else if (pos > 0) {
+            this.seekTo(pos);
           }
+          if (token !== this.generation) { return; }
+          if (this.currentSpeed !== 1) { this.setSpeed(this.currentSpeed); }
+          if (this.isDashStream && this.audioUrl) { this.startAudioRendering(); }
           this.barrageReady = true;
-          this.startDanmakuTimer();
         }
       } as OnPreparedListener);
 
       this.mIjkMediaPlayer.setOnErrorListener({
         onError: (what: number, extra: number) => {
-          if (this.hasPlaybackStarted && this.retryCount < this.MAX_RETRY) {
-            this.savedPositionOnError = this.getVideoPosition();
-            this.retryCount++;
-            this.isReconnecting = true;
-            this.isBuffering = false;
-            this.isPlaying = false;
-            this.stopDanmakuTimer();
-            this.releasePlayer();
-            this.releaseAudio();
-            setTimeout(() => {
-              if (this.mContext !== undefined) {
-                this.retryPlay();
-              }
-            }, 1500);
-          } else {
-            this.errorMsg = '播放失败 (' + what + ',' + extra + ')';
-            this.isPlaying = false;
-            this.isReconnecting = false;
-            this.stopDanmakuTimer();
-            this.releaseAudio();
-          }
+          if (token === this.generation) { this.scheduleRetry(`播放失败 (${what},${extra})`); }
         }
       } as OnErrorListener);
 
       this.mIjkMediaPlayer.setOnCompletionListener({
         onCompletion: () => {
-          this.isPlaying = false;
-          this.stopDanmakuTimer();
+          if (token !== this.generation || !this.prepared) { return; }
+          this.finished = true;
+          this.watch?.save(Math.max(0, this.totalDuration, this.getVideoPosition()), true);
           this.pause();
         }
       } as OnCompletionListener);
 
       this.mIjkMediaPlayer.setOnVideoSizeChangedListener({
         onVideoSizeChanged: (width: number, height: number) => {
+          if (token !== this.generation || this.disposed) { return; }
           if (width > 0 && height > 0) {
             this.videoWidth = width;
             this.videoHeight = height;
@@ -1037,9 +1085,12 @@ export struct VideoPlayerPage {
 
       this.mIjkMediaPlayer.setOnSeekCompleteListener({
         onSeekComplete: () => {
+          if (token !== this.generation || this.disposed) { return; }
+          clearTimeout(this.seekTimeout);
           this.isSeekLoading = false;
           this.onAudioSeek();
-          let pos = this.getVideoPosition();
+          const pos = this.getVideoPosition();
+          if (this.showMoreSheet && !this.isSeeking && pos >= 0) { this.currentProgress = pos; }
           if (pos > 0 && this.isDashStream && this.audioRenderer) {
             this.audioRenderer.syncPosition(pos);
           }
@@ -1053,6 +1104,7 @@ export struct VideoPlayerPage {
 
       this.mIjkMediaPlayer.setOnInfoListener({
         onInfo: (what: number, _extra: number) => {
+          if (token !== this.generation || this.disposed) { return; }
           if (what === 701) {
             this.handleBufferingStart();
           } else if (what === 702) {
@@ -1067,9 +1119,12 @@ export struct VideoPlayerPage {
       this.mIjkMediaPlayer.setDataSource(this.videoUrl);
 
       this.isBuffering = true;
+      this.prepareTimer = setTimeout(() => {
+        if (token === this.generation && !this.prepared) { this.scheduleRetry('加载超时'); }
+      }, 15000);
       this.mIjkMediaPlayer.prepareAsync();
     } catch (e) {
-      this.errorMsg = '播放器初始化失败';
+      this.scheduleRetry('播放器初始化失败');
     }
   }
 
@@ -1117,25 +1172,22 @@ export struct VideoPlayerPage {
     this.stopSyncTimer();
     this.audioRenderer?.release();
     this.audioRenderer = null;
+    this.audioWaiting = false;
     this.audioInitStarted = false;
   }
 
   private releasePlayer(): void {
+    clearTimeout(this.prepareTimer);
+    this.prepared = false;
+    if (!this.nativeActive) { return; }
+    this.nativeActive = false;
     try {
-      this.mIjkMediaPlayer?.stop();
-      this.mIjkMediaPlayer?.release();
+      this.mIjkMediaPlayer.stop();
+    } catch (_) { /* stop may fail during prepare */ }
+    try {
+      this.mIjkMediaPlayer.release();
     } catch (_e) { /* ignore */
     }
-  }
-
-  private retryPlay(): void {
-    this.resetPlayer();
-    this.startPlay();
-  }
-
-  private resetPlayer(): void {
-    this.releasePlayer();
-    this.mIjkMediaPlayer = IjkMediaPlayer.getInstance();
   }
 
   private calcBaseSize(): void {

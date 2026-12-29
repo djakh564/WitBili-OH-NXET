@@ -9,7 +9,6 @@ import { formatCount, decodeHTML } from './CommonApi';
 
 // ===== 常量 =====
 const PAGE_SIZE: number = 12; // 每页条数（文档说明默认12）
-const REFRESH_SKIP_PAGES: number = 6; // 每次下拉刷新跳过多少页
 const LAUNCH_PAGE_RANGE: number = 20; // 冷启动随机偏移 1~20 页
 
 // ===== 分页游标状态（模块级，跨页面持久化） =====
@@ -21,17 +20,6 @@ let currentUniqId: number = generateUniqId();
 /** 生成新的 uniq_id（每次刷新调用） */
 function generateUniqId(): number {
   return Math.floor(Math.random() * (1500000000000 - 1300000000000) + 1300000000000);
-}
-
-/**
- * 刷新游标（下拉刷新时调用）
- *
- */
-export function resetRecommendCursor(): void {
-  // 向前跳页，不是回到原点
-  currentFreshIdx += REFRESH_SKIP_PAGES;
-  currentFetchRow += REFRESH_SKIP_PAGES * PAGE_SIZE;
-  currentUniqId = generateUniqId();
 }
 
 // ===== 工具函数（托管至 CommentApi） =====
@@ -125,7 +113,11 @@ export async function getRelatedVideos(aid?: number, bvid?: string): Promise<Vid
  * 获取推荐视频列表
  *
  */
-export async function getRecommend(): Promise<RecommendResult> {
+export async function getRecommend(refresh: boolean = false): Promise<RecommendResult> {
+  // Refresh starts a new feed; do not change the old cursor until data arrives.
+  const freshIdx = refresh ? 1 : currentFreshIdx;
+  const fetchRow = refresh ? 1 : currentFetchRow;
+  const uniqId = refresh ? generateUniqId() : currentUniqId;
   let result: RecommendResult = {
     items: []
   };
@@ -135,7 +127,7 @@ export async function getRecommend(): Promise<RecommendResult> {
     'web_location=1430650',
     'feed_version=V8',
     'homepage_ver=1',
-    'uniq_id=' + currentUniqId,
+    'uniq_id=' + uniqId,
     'screen=466-466',
     'fresh_type=4', // 相关性（值越大越相关）
     'ps=' + PAGE_SIZE.toString()
@@ -143,9 +135,9 @@ export async function getRecommend(): Promise<RecommendResult> {
 
   // 关键：传入游标参数以获取不同内容
   // fresh_idx / fresh_idx_1h / fetch_row 均为 1 起始
-  params.push('fresh_idx=' + currentFreshIdx.toString());
-  params.push('fresh_idx_1h=' + currentFreshIdx.toString());
-  params.push('fetch_row=' + currentFetchRow.toString());
+  params.push('fresh_idx=' + freshIdx.toString());
+  params.push('fresh_idx_1h=' + freshIdx.toString());
+  params.push('fetch_row=' + fetchRow.toString());
 
   let rawUrl: string = 'https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd?' + params.join('&');
 
@@ -170,11 +162,6 @@ export async function getRecommend(): Promise<RecommendResult> {
   if (!itemArr) {
     return result;
   }
-
-  // === 更新游标（在解析 item 之前记录数量） ===
-  let itemCount: number = itemArr.length;
-  currentFreshIdx++;
-  currentFetchRow += itemCount;
 
   for (let i: number = 0; i < itemArr.length; i++) {
     let card: Record<string, Object> = itemArr[i] as Record<string, Object>;
@@ -207,5 +194,11 @@ export async function getRecommend(): Promise<RecommendResult> {
     result.items.push(new VideoCard(title, upName, viewStr, cover, aid, bvid));
   }
 
+  if (result.items.length > 0) {
+    currentUniqId = uniqId;
+    currentFreshIdx = freshIdx + 1;
+    currentFetchRow = fetchRow + itemArr.length;
+    console.info(`[FeedPage] page=${freshIdx} refresh=${refresh} items=${result.items.length}`);
+  }
   return result;
 }

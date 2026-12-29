@@ -28,7 +28,7 @@ export struct QRCodePage {
     }
     .height('100%')
     .width('100%')
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
     .title("QRCodeView")
     .hideBackButton(true)
     .hideTitleBar(true)

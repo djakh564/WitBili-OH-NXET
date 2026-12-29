@@ -34,6 +34,9 @@ interface ChatParams {
 
 @Component
 export struct ChatPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 路由参数 =====
   @State talkerId: number = 0;
@@ -70,9 +73,9 @@ export struct ChatPage {
       Column() {
         this.MessageList()
         Button('发消息')
-          .fontSize(12)
+          .fontSize(12 + this.fontOffset)
           .fontColor('#FFFFFF')
-          .backgroundColor('#FB7299')
+          .backgroundColor(this.accentColor)
           .borderRadius(20)
           .height(30)
           .width(80)
@@ -102,7 +105,8 @@ export struct ChatPage {
     .width('100%')
     .hideBackButton(true)
     .hideTitleBar(true)
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .onReady((context: NavDestinationContext) => {
       let incoming: Record<string, Object> = context.pathInfo.param as Record<string, Object>;
       if (incoming) {
@@ -122,23 +126,23 @@ export struct ChatPage {
   MessageList() {
     if (this.firstLoad && this.isLoading) {
       Column() {
-        LoadingProgress().width(40).height(40).color('#FB7299')
-        Text('加载中...').fontSize(15).fontColor('#666666').margin({ top: 12 })
+        LoadingProgress().width(40).height(40).color(this.accentColor)
+        Text('加载中...').fontSize(15 + this.fontOffset).fontColor('#666666').margin({ top: 12 })
       }
       .width('100%').height('100%')
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
     } else if (this.msgCount === 0 && !this.isLoading) {
       Column() {
-        Text('暂无消息').fontSize(16).fontColor('#888888')
+        Text('暂无消息').fontSize(16 + this.fontOffset).fontColor('#888888')
         if (this.errorMessage) {
           Text(this.errorMessage)
-            .fontSize(14)
+            .fontSize(14 + this.fontOffset)
             .fontColor('#666666')
             .textAlign(TextAlign.Center)
             .margin({ top: 8 })
         }
-        Text('点击刷新').fontSize(13).fontColor('#FB7299').margin({ top: 16 })
+        Text('点击刷新').fontSize(13 + this.fontOffset).fontColor(this.accentColor).margin({ top: 16 })
           .onClick(() => {
             this.loadMessages();
           })
@@ -208,7 +212,7 @@ export struct ChatPage {
         ForEach(this.parseMessage(msg), (s: Seg) => {
           if (s.kind === SegKind.TEXT) {
             Span(s.text)
-              .fontSize(13)
+              .fontSize(13 + this.fontOffset)
               .fontColor('#EEEEEE')
           } else if (s.kind === SegKind.EMOJI) {
             ImageSpan(s.emojiUrl!)
@@ -218,13 +222,13 @@ export struct ChatPage {
           }
         })
       }
-      .fontSize(13)
+      .fontSize(13 + this.fontOffset)
       .fontColor('#EEEEEE')
       .textAlign(TextAlign.Start)
       .padding({ left: 10, right: 10, top: 8, bottom: 8 })
       .constraintSize({ maxWidth: '75%' })
       .borderRadius(10)
-      .backgroundColor(msg.senderUid === this.myUid ? '#FB7299' : 'rgba(22,22,22,0.9)')
+      .backgroundColor(msg.senderUid === this.myUid ? this.accentColor : 'rgba(22,22,22,0.9)')
     }
     .width('100%')
     .justifyContent(msg.senderUid === this.myUid ? FlexAlign.End : FlexAlign.Start)
@@ -237,7 +241,7 @@ export struct ChatPage {
   @Builder
   RecallMessage() {
     Text('↑上条消息已被撤回')
-      .fontSize(12)
+      .fontSize(12 + this.fontOffset)
       .fontColor('#888888')
       .fontStyle(FontStyle.Italic)
       .padding({ top: 4, bottom: 4, left: 12, right: 12 })
@@ -254,7 +258,7 @@ export struct ChatPage {
       } else {
         // 降级：显示文字
         Text('[视频分享_解析失败]')
-          .fontSize(12)
+          .fontSize(12 + this.fontOffset)
           .fontColor('#888888')
           .padding({ top: 4, bottom: 4, left: 12, right: 12 })
       }
@@ -281,7 +285,7 @@ export struct ChatPage {
       } else {
         // 降级：显示文字
         Text('[图片]')
-          .fontSize(12)
+          .fontSize(12 + this.fontOffset)
           .fontColor('#888888')
           .padding({ top: 4, bottom: 4, left: 12, right: 12 })
       }
@@ -296,7 +300,7 @@ export struct ChatPage {
   SheetBuilder() {
     Column() {
       Text('发送消息')
-        .fontSize(16)
+        .fontSize(16 + this.fontOffset)
         .fontColor('#EEEEEE')
         .fontWeight(FontWeight.Medium)
         .margin({ top: 16, bottom: 12 })
@@ -304,7 +308,7 @@ export struct ChatPage {
       TextArea({ text: $$this.inputText, placeholder: '输入消息...' })
         .placeholderColor('#666666')
         .placeholderFont({ size: 14 })
-        .fontSize(14)
+        .fontSize(14 + this.fontOffset)
         .fontColor('#EEEEEE')
         .backgroundColor('rgba(40,40,40,0.9)')
         .borderRadius(8)
@@ -313,9 +317,9 @@ export struct ChatPage {
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
 
       Button('发送')
-        .fontSize(15)
+        .fontSize(15 + this.fontOffset)
         .fontColor('#FFFFFF')
-        .backgroundColor(this.inputText.trim().length === 0 || this.isSending ? '#555555' : '#FB7299')
+        .backgroundColor(this.inputText.trim().length === 0 || this.isSending ? '#555555' : this.accentColor)
         .borderRadius(8)
         .height(40)
         .width(75)

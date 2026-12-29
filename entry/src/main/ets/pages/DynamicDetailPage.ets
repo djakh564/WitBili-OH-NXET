@@ -16,6 +16,8 @@ import { Dynamic } from '../model/Dynamic';
 
 @Component
 export struct DynamicDetailPage {
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   @State pageParam: Dynamic = new Dynamic();
   @State isLoading: boolean = true;
@@ -28,7 +30,7 @@ export struct DynamicDetailPage {
 
           if (this.isLoading) {
             Column() {
-              LoadingProgress().width(40).height(40).color('#FB7299')
+              LoadingProgress().width(40).height(40).color(this.accentColor)
             }
             .width('100%').height('100%')
             .justifyContent(FlexAlign.Center)
@@ -84,7 +86,7 @@ export struct DynamicDetailPage {
 
       // ───── 悬浮返回按钮 ─────
       Row() {
-        Text('<').fontSize(18).fontColor('#FB7299').width(24).textAlign(TextAlign.Center)
+        Text('<').fontSize(18).fontColor(this.accentColor).width(24).textAlign(TextAlign.Center)
         Text('返回').fontSize(15).fontColor('#EEEEEE').margin({ left: 4 })
       }
       .width('30%')
@@ -100,7 +102,8 @@ export struct DynamicDetailPage {
     }
     .height('100%')
     .width('100%')
-    .backgroundImage($r("app.media.oobe"))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .hideBackButton(true)
     .hideTitleBar(true)
     .onReady((context: NavDestinationContext) => {

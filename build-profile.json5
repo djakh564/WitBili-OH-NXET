@@ -1,24 +1,9 @@
 {
   "app": {
-    "signingConfigs": [
-      {
-        "name": "default",
-        "type": "HarmonyOS",
-        "material": {
-          "certpath": "C:\\Users\\skyuc\\.ohos\\config\\default_BiliTerm_OH_mYazD70NuPQa3t7Crwed2xVbZ3CwYglIWAxQo3f-WKE=.cer",
-          "keyAlias": "debugKey",
-          "keyPassword": "0000001BC19B7187BA4FF0FD3213D29F7242EA1F5CB5D7D754476B28DB873EDE0E8F619882E4473E1BF833",
-          "profile": "C:\\Users\\skyuc\\.ohos\\config\\default_BiliTerm_OH_mYazD70NuPQa3t7Crwed2xVbZ3CwYglIWAxQo3f-WKE=.p7b",
-          "signAlg": "SHA256withECDSA",
-          "storeFile": "C:\\Users\\skyuc\\.ohos\\config\\default_BiliTerm_OH_mYazD70NuPQa3t7Crwed2xVbZ3CwYglIWAxQo3f-WKE=.p12",
-          "storePassword": "0000001B300D556B462DEDC18D74F3995DE2DC2ECB61C0BC829F334DD3B7D41863C00491326F8FF1A1AAC3"
-        }
-      }
-    ],
+    "signingConfigs": [],
     "products": [
       {
         "name": "default",
-        "signingConfig": "default",
         "targetSdkVersion": "6.1.1(24)",
         "compatibleSdkVersion": "6.0.2(22)",
         "runtimeOS": "HarmonyOS",

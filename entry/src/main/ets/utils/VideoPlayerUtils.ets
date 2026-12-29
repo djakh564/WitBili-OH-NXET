@@ -5,6 +5,7 @@
 import {
   IjkMediaPlayer,
 } from '@ohos/ijkplayer';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { getCookieString } from '../api/CookiesApi';
 import { HEADERS } from '../api/CommonApi';
 
@@ -63,7 +64,8 @@ export function getBatteryIcon(level: number): Resource {
 
 export function applyDefaultPlayerOptions(player: IjkMediaPlayer): void {
   player.setOption('4', 'start-on-prepared', '0');
-  player.setOption('4', 'mediacodec-all-videos', '1');
+  // x86_64 手表模拟器的 IJK 2.0.8 硬解初始化会触发 SIGFPE，改用 FFmpeg 软解。
+  player.setOption('4', 'mediacodec-all-videos', deviceInfo.abiList.includes('x86_64') ? '0' : '1');
   player.setOption('4', 'mediacodec-auto-rotate', '1');
   player.setOption('4', 'mediacodec-handle-resolution-change', '1');
   player.setOption('4', 'enable-accurate-seek', '0');

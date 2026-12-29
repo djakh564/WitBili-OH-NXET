@@ -39,6 +39,9 @@ export class VideoListPageParams {
 
 @Component
 export struct VideoListPage {
+  @StorageProp('FontOffset') fontOffset: number = 0;
+  @StorageProp('AccentColor') accentColor: string = '#FB7299';
+  @StorageProp('PureBlack') pureBlack: boolean = false;
   @Consume('pageStack') pageStack: NavPathStack;
   // ===== 视图状态 =====
   @State videoListCount: number = 0;
@@ -81,7 +84,8 @@ export struct VideoListPage {
     .width('100%')
     .hideBackButton(true)
     .hideTitleBar(true)
-    .backgroundImage($r('app.media.oobe'))
+    .backgroundColor(Color.Black)
+    .backgroundImage(this.pureBlack ? '' : $r('app.media.oobe'))
     .onReady((context: NavDestinationContext) => {
       let params: VideoListPageParams = context.pathInfo.param as VideoListPageParams;
       this.sourceType = params.sourceType;
@@ -102,9 +106,9 @@ export struct VideoListPage {
         LoadingProgress()
           .width(40)
           .height(40)
-          .color('#FB7299')
+          .color(this.accentColor)
         Text('加载中...')
-          .fontSize(15)
+          .fontSize(15 + this.fontOffset)
           .fontColor('#666666')
           .margin({ top: 12 })
       }
@@ -118,14 +122,14 @@ export struct VideoListPage {
         Text('X TRACK LOST')
           .fontSize(40)
         Text(this.errorMessage)
-          .fontSize(14)
+          .fontSize(14 + this.fontOffset)
           .fontColor('#888888')
           .textAlign(TextAlign.Center)
           .margin({ top: 8 })
           .lineHeight(20)
         Text('点击刷新')
-          .fontSize(13)
-          .fontColor('#FB7299')
+          .fontSize(13 + this.fontOffset)
+          .fontColor(this.accentColor)
           .margin({ top: 16 })
           .onClick(() => {
             this.handleRefresh();
@@ -165,14 +169,14 @@ export struct VideoListPage {
                   LoadingProgress()
                     .width(18)
                     .height(18)
-                    .color('#FB7299')
+                    .color(this.accentColor)
                   Text('加载更多...')
-                    .fontSize(13)
+                    .fontSize(13 + this.fontOffset)
                     .fontColor('#777777')
                     .margin({ left: 6 })
                 } else if (!this.hasMore) {
                   Text('— 没有更多了 —')
-                    .fontSize(13)
+                    .fontSize(13 + this.fontOffset)
                     .fontColor('#555555')
                 }
               }
